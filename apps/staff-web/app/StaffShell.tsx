@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { Logo, ThemeToggle } from '@safelytold/ui/components';
+import { Logo } from '@safelytold/ui/components';
 import { useGatewayHealth } from '@safelytold/ui/hooks';
 import { useSession } from '@safelytold/ui/context';
 import { logoutUrl } from '../lib/auth';
@@ -104,8 +104,8 @@ export function StaffShell({ children }: { children: React.ReactNode }) {
             <StaffLanguage />
             <Link href="/report" className="btn btn-primary btn-sm" target="_blank" rel="noreferrer">HELP ME</Link>
             <Link href="/" className="btn btn-ghost btn-sm">Switch role</Link>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={signOut}>Sign out</button>
-            <ThemeToggle />
+            <button type="button" className="btn btn-ghost btn-sm auth-action" onClick={signOut}>Sign out</button>
+
           </div>
         </header>
         {children}

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Logo, ThemeToggle } from '@safelytold/ui/components';
+import { Logo } from '@safelytold/ui/components';
 import { useI18n } from '@safelytold/ui/context';
 import { useToast } from '@safelytold/ui/context';
 import { getSupportedLanguages, translateMessagesCached, type SupportedLanguage } from '@safelytold/ui/api';
@@ -145,7 +145,7 @@ export function PublicHeader() {
       </form>
       <header className="site-header">
         <div className="site-header-inner">
-          <Link href="/" aria-label={t('ph_home')}><Logo title={t('layout_fab')} label={t('layout_brand')} /></Link>
+          <Link href="/" aria-label={t('ph_home')}><Logo label="" /></Link>
           <button
             type="button"
             className="nav-toggle"
@@ -169,7 +169,7 @@ export function PublicHeader() {
             <Link href="/report" className="btn btn-primary btn-sm">
               {t('ph_helpme')}
             </Link>
-            <ThemeToggle />
+
           </nav>
         </div>
       </header>

@@ -9,9 +9,7 @@
   display: grid;
   place-items: center;
   padding: 32px 16px;
-  background:
-    radial-gradient(1200px 600px at 80% -10%, var(--accent-soft), transparent 60%),
-    var(--bg);
+  background: var(--bg);
 }
 
 .auth-card {
@@ -19,18 +17,17 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
-  padding: 32px 30px;
-  text-align: center;
+  border-block-start: 3px solid var(--auth);
+  padding: clamp(20px, 5vw, 36px);
 }
 
 .auth-brand {
   display: flex;
-  justify-content: center;
-  margin-bottom: 20px;
+  margin-bottom: 24px;
 }
 
 .auth-title {
+  color: var(--auth);
   font-size: 1.35rem;
   margin: 0 0 8px;
   letter-spacing: -0.01em;
@@ -41,6 +38,15 @@
   font-size: 0.92rem;
   line-height: 1.55;
   margin: 0 0 22px;
+}
+
+.auth-action,
+.auth-card a {
+  color: var(--auth);
+}
+
+.auth-card .btn-primary {
+  color: var(--auth);
 }
 
 .auth-actions {
@@ -73,7 +79,7 @@
 
 .staff-layout {
   display: grid;
-  grid-template-columns: 240px 1fr;
+  grid-template-columns: 232px minmax(0, 1fr);
   min-height: 100dvh;
 }
 
@@ -82,8 +88,8 @@
   flex-direction: column;
   gap: 22px;
   padding: 22px 16px 16px;
-  background: var(--surface);
-  border-right: 1px solid var(--line);
+  background: var(--surface-2);
+  border-inline-end: 1px solid var(--line);
   position: sticky;
   top: 0;
   height: 100dvh;
@@ -103,6 +109,7 @@
   gap: 10px;
   padding: 9px 12px;
   border-radius: var(--radius-sm);
+  border-inline-start: 3px solid transparent;
   color: var(--muted);
   font-size: 0.9rem;
   text-decoration: none;
@@ -115,6 +122,7 @@
 }
 
 .staff-nav-active {
+  border-inline-start-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent-strong);
   font-weight: 600;
@@ -190,8 +198,8 @@
   justify-content: space-between;
   gap: 12px;
   padding: 12px 22px;
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  backdrop-filter: blur(6px);
+  flex-wrap: wrap;
+  background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
 
@@ -271,7 +279,7 @@
     position: fixed;
     inset: 0;
     z-index: 60;
-    background: rgba(10, 18, 15, 0.45);
+    background: var(--overlay);
     border: none;
     cursor: pointer;
   }
