@@ -38,6 +38,8 @@ export function WorldInsights() {
   return (
     <section className="world-insights" aria-labelledby="world-insights-title">
       <PageHeader
+        heading="h2"
+        headingId="world-insights-title"
         eyebrow={t('wi_eyebrow')}
         title={t('wi_title')}
         subtitle={t('wi_subtitle')}

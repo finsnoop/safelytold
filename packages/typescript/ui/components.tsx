@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
-import { useTheme, useToast } from './context';
+import { useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { useToast } from './context';
+import { brandIcon } from './brand';
 
 export type Tone = 'neutral' | 'accent' | 'ok' | 'warn' | 'danger' | 'info' | 'violet';
 
@@ -755,12 +756,21 @@ export function Kv({ items, columns = 2 }: { items: { label: string; value: Reac
 /* Page header / brand / theme toggle / toaster                        */
 /* ------------------------------------------------------------------ */
 
-export function PageHeader({ eyebrow, title, subtitle, actions }: { eyebrow?: string; title: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
+export function PageHeader({
+  eyebrow, title, subtitle, actions, heading: Heading = 'h1', headingId,
+}: {
+  eyebrow?: string;
+  title: ReactNode;
+  subtitle?: ReactNode;
+  actions?: ReactNode;
+  heading?: 'h1' | 'h2';
+  headingId?: string;
+}) {
   return (
     <header className="page-head">
       <div>
         {eyebrow && <p className="eyebrow">{eyebrow}</p>}
-        <h1 className="page-title">{title}</h1>
+        <Heading id={headingId} className="page-title">{title}</Heading>
         {subtitle && <p className="page-subtitle">{subtitle}</p>}
       </div>
       {actions && <div className="page-actions">{actions}</div>}
@@ -777,62 +787,16 @@ export function Logo({
   title?: string;
   compact?: boolean;
 }) {
-  const gradientId = useId();
   return (
     <span className="brand">
-      <svg className="brand-sigil" viewBox="0 0 64 80" role="presentation" aria-hidden focusable="false">
-        <defs>
-          <linearGradient id={`${gradientId}-shield`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.95" />
-            <stop offset="100%" stopColor="var(--accent-strong)" stopOpacity="0.85" />
-          </linearGradient>
-          <radialGradient id={`${gradientId}-pulse`} cx="0.35" cy="0.2" r="0.8">
-            <stop offset="0%" stopColor="rgba(255,255,255,0.9)" />
-            <stop offset="70%" stopColor="rgba(255,255,255,0)" />
-          </radialGradient>
-        </defs>
-        <path
-          d="M32 4 L56 14 V36 C56 53 46 66 32 74 C18 66 8 53 8 36 V14 Z"
-          fill={`url(#${gradientId}-shield)`}
-          stroke="var(--accent-strong)"
-          strokeWidth="1.5"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M24 34 L31 41 L44 26"
-          fill="none"
-          stroke="var(--surface)"
-          strokeWidth="4.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <circle cx="21" cy="22" r="6" fill="var(--surface)" opacity="0.95" />
-        <circle cx="21" cy="22" r="12" fill={`url(#${gradientId}-pulse)`} />
-      </svg>
+      <img className="brand-mark" src={brandIcon} width={36} height={36} alt="" />
       {!compact && (
         <span className="brand-text">
           <span className="brand-title">{title}</span>
-          <span className="brand-tagline">{label}</span>
+          {label && <span className="brand-tagline">{label}</span>}
         </span>
       )}
     </span>
-  );
-}
-
-export function ThemeToggle() {
-  const { theme, setTheme } = useTheme();
-  const next: 'light' | 'dark' | 'system' = theme === 'light' ? 'dark' : theme === 'dark' ? 'system' : 'light';
-  const icon: IconName = theme === 'dark' ? 'sun' : theme === 'light' ? 'moon' : 'monitor';
-  return (
-    <button
-      type="button"
-      className="icon-btn"
-      onClick={() => setTheme(next)}
-      aria-label={`Theme: ${theme}. Click to switch to ${next}.`}
-      title={`Theme: ${theme}`}
-    >
-      <span aria-hidden><Icon name={icon} size={17} /></span>
-    </button>
   );
 }
 

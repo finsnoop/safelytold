@@ -39,33 +39,6 @@ function readStoredSession(): Session | null {
 }
 
 /* ------------------------------------------------------------------ */
-/* Theme                                                               */
-/* ------------------------------------------------------------------ */
-
-type Theme = 'light' | 'dark' | 'system';
-
-interface ThemeContextValue {
-  theme: Theme;
-  resolved: 'light' | 'dark';
-  setTheme: (t: Theme) => void;
-}
-
-const ThemeContext = createContext<ThemeContextValue | null>(null);
-
-function systemTheme(): 'light' | 'dark' {
-  return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches
-    ? 'dark'
-    : 'light';
-}
-
-function readStoredTheme(): Theme {
-  if (typeof window === 'undefined') return 'system';
-  const stored = localStorage.getItem('wpc:theme');
-  if (stored === 'light' || stored === 'dark' || stored === 'system') return stored;
-  return 'system';
-}
-
-/* ------------------------------------------------------------------ */
 /* i18n                                                                */
 /* ------------------------------------------------------------------ */
 
@@ -124,7 +97,6 @@ export interface FoundationProviderProps {
 
 export function FoundationProvider({ children, messages = {}, defaultLocale = 'en' }: FoundationProviderProps) {
   const [session, setSessionState] = useState<Session>(() => readStoredSession() ?? DEFAULT_SESSION);
-  const [theme, setThemeState] = useState<Theme>(() => readStoredTheme());
   const [locale, setLocaleState] = useState<string>(
     () => (typeof window !== 'undefined' ? (localStorage.getItem(LOCALE_STORAGE_KEY) ?? defaultLocale) : defaultLocale),
   );
@@ -142,16 +114,6 @@ export function FoundationProvider({ children, messages = {}, defaultLocale = 'e
 
   const resetSession = useCallback(() => {
     setSessionState(DEFAULT_SESSION);
-  }, []);
-
-  const resolved = theme === 'system' ? systemTheme() : theme;
-  useEffect(() => {
-    document.documentElement.dataset.theme = resolved;
-  }, [resolved]);
-
-  const setTheme = useCallback((t: Theme) => {
-    setThemeState(t);
-    localStorage.setItem('wpc:theme', t);
   }, []);
 
   const setLocale = useCallback((l: string) => {
@@ -218,7 +180,6 @@ export function FoundationProvider({ children, messages = {}, defaultLocale = 'e
   }, []);
 
   const sessionValue = useMemo(() => ({ session, setSession, resetSession }), [session, setSession, resetSession]);
-  const themeValue = useMemo(() => ({ theme, resolved, setTheme }), [theme, resolved, setTheme]);
   const i18nValue = useMemo(
     () => ({ locale, setLocale, t, registerDictionary }),
     [locale, setLocale, t, registerDictionary],
@@ -227,11 +188,9 @@ export function FoundationProvider({ children, messages = {}, defaultLocale = 'e
 
   return (
     <SessionContext.Provider value={sessionValue}>
-      <ThemeContext.Provider value={themeValue}>
-        <I18nContext.Provider value={i18nValue}>
-          <ToastContext.Provider value={toastValue}>{children}</ToastContext.Provider>
-        </I18nContext.Provider>
-      </ThemeContext.Provider>
+      <I18nContext.Provider value={i18nValue}>
+        <ToastContext.Provider value={toastValue}>{children}</ToastContext.Provider>
+      </I18nContext.Provider>
     </SessionContext.Provider>
   );
 }
@@ -239,12 +198,6 @@ export function FoundationProvider({ children, messages = {}, defaultLocale = 'e
 export function useSession(): SessionContextValue {
   const ctx = useContext(SessionContext);
   if (!ctx) throw new Error('useSession must be used within FoundationProvider');
-  return ctx;
-}
-
-export function useTheme(): ThemeContextValue {
-  const ctx = useContext(ThemeContext);
-  if (!ctx) throw new Error('useTheme must be used within FoundationProvider');
   return ctx;
 }
 

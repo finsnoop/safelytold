@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { Icon, Logo, ThemeToggle, type IconName } from '@safelytold/ui/components';
+import { Icon, Logo, type IconName } from '@safelytold/ui/components';
 import { useGatewayHealth } from '@safelytold/ui/hooks';
 import { useSession } from '@safelytold/ui/context';
 import { logoutUrl } from '../lib/auth';
@@ -103,9 +103,8 @@ export function StaffShell({ children }: { children: React.ReactNode }) {
           <div className="row" style={{ gap: 10 }}>
             <StaffLanguage />
             <Link href="/report" className="btn btn-primary btn-sm" target="_blank" rel="noreferrer">HELP ME</Link>
-            {DEV_AUTH ? <Link href="/" className="btn btn-ghost btn-sm">Switch role</Link> : <button type="button" className="btn btn-ghost btn-sm" onClick={signOut}>Switch account</button>}
-            <button type="button" className="btn btn-ghost btn-sm" onClick={signOut}>Sign out</button>
-            <ThemeToggle />
+            {DEV_AUTH ? <Link href="/" className="btn btn-ghost btn-sm">Switch role</Link> : <button type="button" className="btn btn-ghost btn-sm auth-action" onClick={signOut}>Switch account</button>}
+            <button type="button" className="btn btn-ghost btn-sm auth-action" onClick={signOut}>Sign out</button>
           </div>
         </header>
         {children}
