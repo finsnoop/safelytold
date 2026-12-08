@@ -15,7 +15,9 @@
 #   BACKEND_HOST=1.2.3.4 ./deploy_to_caprover.sh
 #
 # The CapRover password is prompted for (hidden) when CAPROVER_PASSWORD is not
-# already set, and is cleared from the environment when the script exits.
+# already set, verified against CapRover before anything is built (three
+# attempts), and cleared when the script exits. To retry only the CapRover
+# publish without rebuilding the stack:  SKIP_STACK=1 ./deploy_to_caprover.sh
 
 set -euo pipefail
 
@@ -79,17 +81,56 @@ command_exists caprover    || fail "caprover CLI not installed - install it and 
 if ! docker compose version >/dev/null 2>&1; then
   fail "docker compose (v2) is not available"
 fi
-if [ -z "$CAPROVER_PASSWORD" ]; then
-  [ -t 0 ] || fail "CAPROVER_PASSWORD is not set and there is no terminal to prompt on"
-  read -rsp 'CapRover password: ' CAPROVER_PASSWORD
-  echo
-fi
-[ -n "$CAPROVER_PASSWORD" ] || fail "A CapRover password is required to deploy"
 trap 'unset CAPROVER_PASSWORD' EXIT
+
+# Calls the CapRover CLI with the password in its environment, never on the
+# command line (other users can read argv from the process list). stdin is
+# closed so a rejected password fails instead of opening an interactive prompt.
+caprover_cli() {
+  CAPROVER_PASSWORD="$CAPROVER_PASSWORD" caprover "$@" --caproverUrl "$CAPROVER_URL" </dev/null
+}
+
+# Verifies the password, and that both apps exist, before anything is built.
+caprover_check() {
+  local out app
+  if ! out="$(caprover_cli api --path /user/apps/appDefinitions --method GET --data '{}' 2>&1)"; then
+    printf '%s\n' "$out" | grep -v -e DeprecationWarning -e trace-deprecation | tail -n 4 >&2
+    return 1
+  fi
+  for app in "$CAPROVER_APP" "$CAPROVER_AUTH_APP"; do
+    printf '%s' "$out" | grep -Eq "\"appName\": ?\"${app}\"" \
+      || fail "CapRover app '${app}' does not exist - create it in the CapRover dashboard first"
+  done
+}
+
+attempt=1
+while :; do
+  if [ -z "$CAPROVER_PASSWORD" ]; then
+    [ -t 0 ] || fail "CAPROVER_PASSWORD is not set and there is no terminal to prompt on"
+    read -rsp 'CapRover password: ' CAPROVER_PASSWORD
+    echo
+  fi
+  [ -n "$CAPROVER_PASSWORD" ] || fail "A CapRover password is required to deploy"
+  log "Checking CapRover credentials (${CAPROVER_URL})"
+  if caprover_check; then
+    ok "CapRover password accepted; apps ${CAPROVER_APP} and ${CAPROVER_AUTH_APP} found"
+    break
+  fi
+  CAPROVER_PASSWORD=""
+  if [ "$attempt" -ge 3 ] || [ ! -t 0 ]; then
+    fail "CapRover rejected the password (see the message above)"
+  fi
+  attempt=$((attempt + 1))
+  warn "CapRover rejected the password; try again (attempt ${attempt} of 3)"
+done
 [ -f .env ] || fail "No .env found - copy .env.example to .env and set your real secrets first"
 ok "Preflight complete"
 
 # --- Step 1: build and start the stack -------------------------------------
+# SKIP_STACK=1 re-runs only the CapRover step (e.g. after a failed publish).
+if [ "${SKIP_STACK:-0}" = "1" ]; then
+  warn "SKIP_STACK=1: leaving the running stack as it is"
+else
 log "Building and starting the SafelyTold stack (this can take several minutes)"
 docker compose up -d --build
 
@@ -101,6 +142,7 @@ health_check "http://localhost:${KEYCLOAK_PORT}/realms/safelytold/.well-known/op
 env_value() { grep -E "^${1}=" .env | tail -n1 | cut -d= -f2- | sed -e 's/^["'"'"']//' -e 's/["'"'"']$//'; }
 KEYCLOAK_ADMIN_USERNAME="$(env_value KEYCLOAK_ADMIN_USERNAME)" KEYCLOAK_ADMIN_PASSWORD="$(env_value KEYCLOAK_ADMIN_PASSWORD)" KEYCLOAK_INITIAL_PASSWORD="$(env_value KEYCLOAK_INITIAL_PASSWORD)"   bash infrastructure/keycloak/set-initial-passwords.sh || warn "Could not set initial Keycloak passwords; set them in the admin console"
 ok "Stack is up"
+fi
 
 # --- Step 2: deploy CapRover proxy apps ------------------------------------
 TMPDIR_MAIN="$(mktemp -d)"
@@ -194,26 +236,16 @@ EOF
 ( cd "$TMPDIR_MAIN" && tar -czf /tmp/safelytold-main.tar.gz ./* )
 ( cd "$TMPDIR_AUTH" && tar -czf /tmp/safelytold-auth.tar.gz ./* )
 
-log "Authenticating with CapRover (${CAPROVER_URL})"
-caprover login \
-  --caproverUrl "$CAPROVER_URL" \
-  --caproverPassword "$CAPROVER_PASSWORD" \
-  --caproverName "$CAPROVER_NAME" \
-  --default >/dev/null 2>&1 || log "CapRover machine '${CAPROVER_NAME}' already known - using stored session"
-
+# Each deploy logs in on the fly with the password verified above. No stored
+# session is used (it can silently expire) and none is written. (The previous
+# `caprover login --default` ignored every other flag, including the password.)
 log "Deploying ${CAPROVER_APP} to CapRover"
-caprover deploy \
-  --caproverName "$CAPROVER_NAME" \
-  --caproverApp "$CAPROVER_APP" \
-  --tarFile /tmp/safelytold-main.tar.gz \
-  || fail "deploy of ${CAPROVER_APP} failed (is the app created in CapRover?)"
+caprover_cli deploy --caproverApp "$CAPROVER_APP" --tarFile /tmp/safelytold-main.tar.gz \
+  || fail "deploy of ${CAPROVER_APP} failed (see the CapRover output above)"
 
 log "Deploying ${CAPROVER_AUTH_APP} to CapRover"
-caprover deploy \
-  --caproverName "$CAPROVER_NAME" \
-  --caproverApp "$CAPROVER_AUTH_APP" \
-  --tarFile /tmp/safelytold-auth.tar.gz \
-  || fail "deploy of ${CAPROVER_AUTH_APP} failed (is the app created in CapRover?)"
+caprover_cli deploy --caproverApp "$CAPROVER_AUTH_APP" --tarFile /tmp/safelytold-auth.tar.gz \
+  || fail "deploy of ${CAPROVER_AUTH_APP} failed (see the CapRover output above)"
 
 rm -rf "$TMPDIR_MAIN" "$TMPDIR_AUTH"
 
