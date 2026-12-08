@@ -24,7 +24,7 @@ CAPROVER_NAME="${CAPROVER_NAME:-aidoc-server}"             # CapRover server nam
 CAPROVER_URL="${CAPROVER_URL:-https://captain.apps.datasqan.com}"
 CAPROVER_APP="${CAPROVER_APP:-safelytold}"                # main web app
 CAPROVER_AUTH_APP="${CAPROVER_AUTH_APP:-safelytold-auth}" # keycloak app
-CAPROVER_PASSWORD="${CAPROVER_PASSWORD:-Micho#25}"        # same CapRover password as CryptoSqan
+CAPROVER_PASSWORD="${CAPROVER_PASSWORD:-}"
 
 FRONTEND_PORT=8100
 API_PORT=8101
@@ -58,6 +58,7 @@ command_exists caprover    || fail "caprover CLI not installed - install it and 
 if ! docker compose version >/dev/null 2>&1; then
   fail "docker compose (v2) is not available"
 fi
+[ -n "$CAPROVER_PASSWORD" ] || fail "Set CAPROVER_PASSWORD in the environment before deploying"
 [ -f .env ] || fail "No .env found - copy .env.example to .env and set your real secrets first"
 ok "Preflight complete"
 

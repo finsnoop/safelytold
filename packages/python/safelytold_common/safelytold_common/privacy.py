@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -34,6 +35,9 @@ SENSITIVE = {
     'narrative', 'password', 'private_key', 'recovery_secret', 'secret', 'statement',
     'token', 'email', 'phone', 'address', 'ip_address', 'device_fingerprint',
 }
+
+_EMAIL = re.compile(r'[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}', re.I)
+_PHONE = re.compile(r'(?<![\w-])\+?\d(?:[ ()-]*\d){8,14}(?![\w-])')
 
 # ---------------------------------------------------------------------------
 # Presidio singletons — created lazily so import never fails.
@@ -126,7 +130,8 @@ Text:
 # ---------------------------------------------------------------------------
 
 def _presidio_redact(text: str) -> str:
-    """Run Presidio analysis + anonymisation. No external API calls."""
+    """Redact structured contact details, then run Presidio when available."""
+    text = _PHONE.sub('[PHONE_REDACTED]', _EMAIL.sub('[EMAIL_REDACTED]', text))
     analyzer = _get_analyzer()
     if not analyzer:
         return text
@@ -142,7 +147,7 @@ def _presidio_redact(text: str) -> str:
 
 
 def redact_text(value: str) -> str:
-    """Synchronous PII redaction — Presidio only.
+    """Synchronous PII redaction with no external API calls.
 
     Used by event-validation helpers and test code.  For AI-gateway
     flows that also need the LLM pass, use ``redact_pii_with_llm``.
@@ -273,6 +278,8 @@ def _unsafe_paths(value: Any, path: str = 'data') -> list[str]:
         for index, item in enumerate(value):
             violations.extend(_unsafe_paths(item, f'{path}[{index}]'))
     elif isinstance(value, str):
+        if _EMAIL.search(value) or _PHONE.search(value):
+            return [path]
         # Use Presidio to check for residual PII in string values.
         try:
             analyzer = _get_analyzer()

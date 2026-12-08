@@ -3,11 +3,19 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+import yaml
 from fastapi import HTTPException
 
 from safelytold_common import reporter_access
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_compose_shares_reporter_signing_secret_with_tracking_service() -> None:
+    services = yaml.safe_load((ROOT / 'docker-compose.yml').read_text(encoding='utf-8'))['services']
+    secret = services['reporter-identity-service']['environment']['REPORTER_JWT_SECRET']
+    for service in ('tenancy-service', 'intake-service', 'mailbox-service', 'case-service'):
+        assert services[service]['environment']['REPORTER_JWT_SECRET'] == secret
 
 
 def test_reporter_access_is_server_signed_and_tenant_bound(monkeypatch) -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -38,7 +39,16 @@ REQUIRED_PROHIBITIONS = {
     'public_accusation_board', 'individual_reputation_scores', 'autonomous_regulator_reporting',
     'broad_employee_surveillance',
 }
-SKIP_PARTS = {'.git', '.pytest_cache', '__pycache__', 'node_modules', '.next', 'dist', 'build'}
+SKIP_PARTS = {'.git', '.pytest_cache', '.venv', '__pycache__', 'node_modules', '.next', 'dist', 'build'}
+
+
+def repository_files() -> Iterator[Path]:
+    for directory, subdirectories, files in ROOT.walk():
+        subdirectories[:] = [name for name in subdirectories if name not in SKIP_PARTS]
+        for name in files:
+            path = directory / name
+            if name not in SKIP_PARTS and path.is_file():
+                yield path
 
 
 def fail(message: str) -> None:
@@ -56,9 +66,7 @@ def load_yaml(path: Path) -> Any:
 def validate_serialised_files() -> tuple[int, int]:
     json_count = 0
     yaml_count = 0
-    for path in ROOT.rglob('*'):
-        if not path.is_file() or any(part in SKIP_PARTS for part in path.parts):
-            continue
+    for path in repository_files():
         if path.suffix.lower() == '.json':
             try:
                 json.loads(path.read_text(encoding='utf-8'))
@@ -141,9 +149,7 @@ def validate_no_embedded_production_secrets() -> None:
         re.compile(r'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----'),
         re.compile(r'AKIA[0-9A-Z]{16}'),
     ]
-    for path in ROOT.rglob('*'):
-        if not path.is_file() or any(part in SKIP_PARTS for part in path.parts):
-            continue
+    for path in repository_files():
         if path.suffix in {'.zip', '.png', '.jpg', '.jpeg', '.webp', '.pyc'}:
             continue
         text = path.read_text(encoding='utf-8', errors='ignore')

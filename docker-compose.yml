@@ -398,6 +398,7 @@ services:
       TEMPORAL_ADDRESS: temporal:7233
       S3_ENDPOINT_URL: http://minio:9000
       OPA_URL: http://opa:8181/v1/data/safelytold/authz/decision
+      REPORTER_JWT_SECRET: ${REPORTER_JWT_SECRET:-development-reporter-jwt-secret-change-me}
     depends_on: *id001
     read_only: true
     tmpfs:

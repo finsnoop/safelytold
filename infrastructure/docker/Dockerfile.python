@@ -18,8 +18,8 @@ ARG INSTALL_EXTRAS=""
 ENV PIP_TRUSTED_HOST="pypi.org files.pythonhosted.org"
 RUN pip install --upgrade pip \
     && if [ -n "${INSTALL_EXTRAS}" ]; then pip install ".[${INSTALL_EXTRAS}]"; else pip install .; fi \
-    && python -c "import certifi,glob,pathlib; b=pathlib.Path(certifi.where()); extra=b''.join(pathlib.Path(f).read_bytes() for f in glob.glob('/usr/local/share/safelytold-certs/*.pem')); b.write_bytes(b.read_bytes()+extra) if extra else None" \
-    && python -m spacy download en_core_web_lg || true
+    && python -c "import certifi,glob,pathlib; b=pathlib.Path(certifi.where()); extra=b''.join(pathlib.Path(f).read_bytes() for f in glob.glob('/usr/local/share/safelytold-certs/*.pem')); b.write_bytes(b.read_bytes()+extra) if extra else None"
+RUN python -m spacy download en_core_web_lg || echo "Optional spaCy model unavailable"
 USER appuser
 ARG APP_MODULE=services.api_gateway.app.main:app
 ENV APP_MODULE=${APP_MODULE} \
