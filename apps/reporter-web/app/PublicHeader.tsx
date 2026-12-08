@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Icon, Logo } from '@safelytold/ui/components';
 import { useI18n } from '@safelytold/ui/context';
 import { useToast } from '@safelytold/ui/context';
@@ -59,6 +59,7 @@ export function PublicHeader() {
     };
   }, []);
 
+  const retries = useRef(0);
   const translateTo = useCallback(
     async (target: string) => {
       if (STATIC_LOCALES.includes(target)) {
@@ -67,18 +68,28 @@ export function PublicHeader() {
       }
       setTranslating(true);
       try {
-        const values = await translateMessagesCached(target, en as Record<string, string>);
+        const { values, pending, retryAfter } = await translateMessagesCached(target, en as Record<string, string>);
         registerDictionary(target, values);
         setLocale(target);
-      } catch (err) {
+        if (pending > 0 && retries.current < 5) {
+          // The gateway paces provider calls; fetch the rest once it has capacity.
+          if (retries.current === 0) push(t('ph_translation_partial'), 'info');
+          retries.current += 1;
+          window.setTimeout(() => { void translateRef.current(target); }, Math.max(2, retryAfter) * 1000);
+        } else if (pending === 0) {
+          retries.current = 0;
+        }
+      } catch {
         setLocale(target);
-        push(err instanceof Error ? err.message : 'Translation temporarily unavailable.', 'warn');
+        push(t('ph_unavailable'), 'warn');
       } finally {
         setTranslating(false);
       }
     },
-    [push, registerDictionary, setLocale],
+    [push, registerDictionary, setLocale, t],
   );
+  const translateRef = useRef(translateTo);
+  translateRef.current = translateTo;
 
   useEffect(() => {
     if (!STATIC_LOCALES.includes(locale)) {

@@ -29,22 +29,19 @@ import json
 import os
 import sys
 import time
-from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
 sys.path.insert(0, '/app')
 sys.path.insert(0, '/scripts')
 
 import httpx  # noqa: E402
-from sqlalchemy.dialects.postgresql import insert as pg_insert  # noqa: E402
 
-from safelytold_common.db import session_factory  # noqa: E402
 from services.ai_gateway.app.main import (  # noqa: E402
     TRANSLATE_SYSTEM_PROMPT,
+    _db_strings_put,
     _parse_json,
-    _translate_cache_key,
 )
+from services.ai_gateway.app.translation import string_key  # noqa: E402
 
 OPENAI_API_KEY = os.getenv('OPENAI_API_KEY', '').strip()
 OPENAI_MODEL = os.getenv('OPENAI_MODEL', 'gpt-4o-mini').strip()
@@ -154,40 +151,23 @@ async def translate_locale(locale: str, source: dict[str, str], batch_size: int)
     return out
 
 
-async def persist(locale: str, source: dict[str, str], values: dict[str, str]) -> None:
-    from services.ai_gateway.app.main import TranslationCache
+def _per_string(locale: str, source: dict[str, str], values: dict[str, str]) -> dict[str, str]:
+    """Map translated keys to the gateway's per-string cache keys."""
+    return {string_key('en', locale, source[key]): text
+            for key, text in values.items() if key in source and isinstance(text, str) and text}
 
-    cache_key = _translate_cache_key('en', locale, source)
-    stmt = pg_insert(TranslationCache).values(
-        cache_key=cache_key,
-        source_locale='en',
-        target_locale=locale,
-        values=values,
-        created_at=datetime.now(UTC),
-        updated_at=datetime.now(UTC),
-    ).on_conflict_do_nothing(index_elements=['cache_key'])
-    async with session_factory()() as session:
-        await session.execute(stmt)
-        await session.commit()
-    print(f'[{locale}] persisted cache_key={cache_key[:40]}...')
+
+async def persist(locale: str, source: dict[str, str], values: dict[str, str]) -> None:
+    rows = _per_string(locale, source, values)
+    await _db_strings_put('en', locale, rows)
+    print(f'[{locale}] persisted {len(rows)} strings to the per-string cache')
 
 
 async def persist_updated(locale: str, source: dict[str, str], values: dict[str, str]) -> None:
-    """Merge corrected values into an existing row (used by --fix-only)."""
-    from services.ai_gateway.app.main import TranslationCache
-
-    cache_key = _translate_cache_key('en', locale, source)
-    async with session_factory()() as session:
-        row = await session.get(TranslationCache, cache_key)
-        if row is None:
-            print(f'[{locale}] no existing row for {cache_key[:40]}...; skipping', file=sys.stderr)
-            return
-        merged = dict(row.values)
-        merged.update(values)
-        row.values = merged
-        row.updated_at = datetime.now(UTC)
-        await session.commit()
-    print(f'[{locale}] updated {len(values)} keys in cache_key={cache_key[:40]}...')
+    """Overwrite corrected strings in the per-string cache (used by --fix-only)."""
+    rows = _per_string(locale, source, values)
+    await _db_strings_put('en', locale, rows, overwrite=True)
+    print(f'[{locale}] updated {len(rows)} strings in the per-string cache')
 
 
 async def main() -> int:

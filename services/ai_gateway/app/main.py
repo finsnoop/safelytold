@@ -21,7 +21,6 @@ import logging
 import os
 import re
 import time
-from collections import OrderedDict
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
@@ -36,12 +35,17 @@ from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Mapped, mapped_column
 
-from safelytold_common.auth import AIReviewerDep, SuperuserDep, get_context
+from safelytold_common.auth import AIReviewerDep, get_context
 from safelytold_common.config import Settings, settings
 from safelytold_common.context import RequestContext
 from safelytold_common.db import Base, session_factory
-from safelytold_common.privacy import redact_pii_with_llm, redact_text
+from safelytold_common.privacy import redact_pii_with_llm
 from safelytold_common.service import create_app
+
+from .translation import (
+    BATCH_MAX_CHARS, MAX_WAIT_SECONDS, CharBudget, StringCache, chars_per_minute, parse_retry_after, plan_batches,
+    string_key,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -212,9 +216,6 @@ FALLBACK_LANGUAGES = [
 ]
 
 
-TRANSLATE_CACHE: OrderedDict[str, dict[str, str]] = OrderedDict()
-TRANSLATE_CACHE_MAX = 256
-
 # Single-flight guards: only one in-flight request per cache key computes a
 # translation; every concurrent requester waits for (and reuses) the result.
 # Prevents a thundering herd of users from stampeding Azure/OpenAI on a cold key.
@@ -229,11 +230,12 @@ def _translate_lock(cache_key: str) -> asyncio.Lock:
 
 
 class TranslationCache(Base):
-    """Persistent, content-addressed translation cache shared across all users.
+    """Persistent translation cache shared across all users and instances.
 
-    Keyed by a SHA-256 of the source dictionary plus the locale pair, so the same
-    English strings are translated once globally and served forever after - across
-    restarts, browsers, and users. Rows are inert data (never report content).
+    One row per English string per language pair (``translation.string_key``),
+    with the translation in ``values['t']``. Rows written by the earlier
+    whole-dictionary scheme are simply never read. Rows are inert UI text, never
+    report content.
     """
 
     __tablename__ = 'translation_cache'
@@ -278,34 +280,6 @@ class AiRun(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-async def _db_translate_get(cache_key: str) -> dict[str, str] | None:
-    try:
-        async with session_factory()() as session:
-            row = await session.get(TranslationCache, cache_key)
-        return dict(row.values) if row is not None else None
-    except Exception:
-        logger.exception('translation cache read failed; falling back to compute')
-        return None
-
-
-async def _db_translate_put(cache_key: str, source_locale: str, target_locale: str, values: dict[str, str]) -> None:
-    if not values:
-        return
-    try:
-        stmt = pg_insert(TranslationCache).values(
-            cache_key=cache_key,
-            source_locale=source_locale,
-            target_locale=target_locale,
-            values=values,
-            created_at=datetime.now(UTC),
-            updated_at=datetime.now(UTC),
-        ).on_conflict_do_nothing(index_elements=['cache_key'])
-        async with session_factory()() as session:
-            await session.execute(stmt)
-            await session.commit()
-    except Exception:
-        logger.exception('translation cache write failed; keeping in-memory only')
-
 # Supported-languages list is fetched from Azure once and revalidated with its
 # ETag every 24h (the docs say the list rarely changes). Keeps every page load
 # from hitting Azure just to populate the language dropdown.
@@ -313,69 +287,100 @@ LANGUAGES_CACHE: dict[str, Any] = {}
 LANGUAGES_CACHE_TTL = 86400
 
 
-def _translate_cache_key(source_locale: str, target_locale: str, source: dict[str, str]) -> str:
-    """Content-addressed cache key: same source text + locales always collide."""
-    canonical = json.dumps(source, ensure_ascii=False, sort_keys=True)
-    digest = hashlib.sha256(canonical.encode('utf-8')).hexdigest()
-    return f'{source_locale}->{target_locale}:{digest}'
+# --- Per-string translation pipeline (see translation.py) --------------------
+STRING_CACHE = StringCache()
+TRANSLATE_BUDGET = CharBudget(chars_per_minute())
+# Languages Azure rejected as unsupported (e.g. Luganda); skip Azure for them.
+AZURE_UNSUPPORTED: set[str] = set()
 
 
-def _translate_cache_get(key: str) -> dict[str, str] | None:
-    entry = TRANSLATE_CACHE.get(key)
-    if entry is not None:
-        TRANSLATE_CACHE.move_to_end(key)
-        return entry
-    return None
+async def _db_strings_get(keys: list[str]) -> dict[str, str]:
+    found: dict[str, str] = {}
+    if not keys:
+        return found
+    try:
+        async with session_factory()() as session:
+            for start in range(0, len(keys), 500):
+                rows = await session.scalars(
+                    select(TranslationCache).where(TranslationCache.cache_key.in_(keys[start:start + 500])))
+                for row in rows:
+                    text = (row.values or {}).get('t')
+                    if isinstance(text, str):
+                        found[row.cache_key] = text
+    except Exception:
+        logger.exception('translation cache read failed; translating without it')
+    return found
 
 
-def _translate_cache_put(key: str, values: dict[str, str]) -> None:
-    TRANSLATE_CACHE[key] = values
-    TRANSLATE_CACHE.move_to_end(key)
-    while len(TRANSLATE_CACHE) > TRANSLATE_CACHE_MAX:
-        TRANSLATE_CACHE.popitem(last=False)
+async def _db_strings_put(source_locale: str, target_locale: str, values: dict[str, str],
+                          overwrite: bool = False) -> None:
+    if not values:
+        return
+    now = datetime.now(UTC)
+    rows = [
+        {'cache_key': key, 'source_locale': source_locale, 'target_locale': target_locale,
+         'values': {'t': text}, 'created_at': now, 'updated_at': now}
+        for key, text in values.items()
+    ]
+    try:
+        async with session_factory()() as session:
+            for start in range(0, len(rows), 500):
+                stmt = pg_insert(TranslationCache).values(rows[start:start + 500])
+                stmt = (stmt.on_conflict_do_update(index_elements=['cache_key'], set_={
+                    'values': stmt.excluded['values'], 'updated_at': stmt.excluded.updated_at})
+                    if overwrite else stmt.on_conflict_do_nothing(index_elements=['cache_key']))
+                await session.execute(stmt)
+            await session.commit()
+    except Exception:
+        logger.exception('translation cache write failed; keeping in-memory only')
 
 
-async def _azure_translate(b: TranslateRequest) -> dict[str, str] | None:
-    """Translate a UI dictionary using the Azure Translator Text API (138 languages).
+async def _azure_translate_texts(texts: list[str], source_locale: str, target_locale: str,
+                                 deadline: float) -> dict[str, str] | None:
+    """Translate texts with Azure inside the shared character budget.
 
-    Returns None when the requested language pair is not supported by the NMT
-    'general' system (e.g. Luganda, which Azure does not cover) so the caller can
-    fall back to the LLM provider.
+    Returns the translations obtained before the budget or deadline ran out (the
+    rest stay pending), or None when Azure does not support the language pair.
     """
-    target = TRANSLATOR_ALIASES.get(b.target_locale, b.target_locale)
-    source = TRANSLATOR_ALIASES.get(b.source_locale, b.source_locale)
+    target = TRANSLATOR_ALIASES.get(target_locale, target_locale)
+    source = TRANSLATOR_ALIASES.get(source_locale, source_locale)
     headers = {'Ocp-Apim-Subscription-Key': TRANSLATOR_KEY, 'Content-Type': 'application/json'}
     if TRANSLATOR_REGION:
         headers['Ocp-Apim-Subscription-Region'] = TRANSLATOR_REGION
     url = f'{TRANSLATOR_ENDPOINT}/translate?api-version=2026-06-06'
-    # Azure accepts at most 100 text elements per request; larger dictionaries
-    # (e.g. the full 617-key UI bundle) are sent in order-preserving batches.
-    batch_size = 100
-    items = list(b.source.items())
-    translations: list[str] = []
+    out: dict[str, str] = {}
     async with httpx.AsyncClient(timeout=60) as client:
-        for start in range(0, len(items), batch_size):
-            chunk = items[start : start + batch_size]
-            body = {
-                'inputs': [
-                    {'text': text, 'language': source, 'targets': [{'language': target}]}
-                    for _, text in chunk
-                ]
-            }
-            response = await client.post(url, headers=headers, json=body)
+        # Batches are a fraction of the per-minute allowance so pacing stays even
+        # (and a low TRANSLATOR_CHARS_PER_MINUTE can never be overspent by one call).
+        max_chars = max(200, min(BATCH_MAX_CHARS, TRANSLATE_BUDGET.per_minute // 4))
+        for batch in plan_batches(texts, max_chars=max_chars):
+            chars = sum(len(text) for text in batch)
+            for _attempt in range(3):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not await TRANSLATE_BUDGET.try_acquire(chars, max_wait=remaining):
+                    return out
+                body = {'inputs': [{'text': text, 'language': source, 'targets': [{'language': target}]}
+                                   for text in batch]}
+                response = await client.post(url, headers=headers, json=body)
+                if response.status_code == 429:
+                    # Provider says we are over its limit: stop everyone briefly, then retry.
+                    TRANSLATE_BUDGET.penalise(parse_retry_after(response.headers.get('Retry-After')))
+                    continue
+                break
+            else:
+                return out
             if response.status_code in (400, 404, 422):
-                return None
+                return None if not out else out
             if response.status_code >= 400:
-                detail = response.text[:500]
-                raise HTTPException(502, f'Azure Translator error ({response.status_code}): {detail}')
+                logger.warning('Azure Translator returned %s for %s; leaving strings pending',
+                               response.status_code, target_locale)
+                return out
             data = response.json()
             value = data.get('value') if isinstance(data, dict) else data
-            for entry in value or []:
-                trans = (entry.get('translations') or [{}])[0]
-                translations.append(trans.get('text') or '')
-    out: dict[str, str] = {}
-    for (key, _), text in zip(items, translations):
-        out[key] = text
+            for text, entry in zip(batch, value or []):
+                translated = ((entry.get('translations') or [{}])[0]).get('text')
+                if translated:
+                    out[text] = translated
     return out
 
 
@@ -492,42 +497,69 @@ async def languages() -> dict[str, Any]:
 
 @r.post('/translate')
 async def translate(b: TranslateRequest) -> dict[str, Any]:
-    """Translate a UI dictionary into any of 138+ languages.
+    """Translate UI strings into any supported language, one cached string at a time.
 
-    Uses the Azure Translator Text API (cheap, 138 languages) when TRANSLATOR_KEY
-    is configured. Languages Azure does not cover (e.g. Luganda) fall back to the
-    GPT/OpenAI provider. Results are cached by content hash
-    - first in Postgres (shared across all users and instances, survives restarts)
-    then in a per-process LRU. Only the first request for a given (locale pair,
-    source hash) ever reaches a paid provider; a single-flight lock stops a cold
-    key from being translated by many concurrent requests at once. Only UI strings
-    are sent - never report, journal or mailbox content.
+    Each English string is translated once per target language and kept in the
+    shared Postgres cache (and a per-process LRU), so only new strings ever reach
+    a provider. Azure is used when TRANSLATOR_KEY is set; languages it does not
+    support (e.g. Luganda) fall back to the LLM provider. Provider calls are paced
+    by a shared character budget; anything not translated in time is returned in
+    English with ``pending`` > 0 and a ``retry_after`` hint, never as an error.
+    Only UI strings are sent - never report, journal or mailbox content.
     """
-    if len(b.source) == 0:
-        return {'target_locale': b.target_locale, 'source_locale': b.source_locale, 'values': {}}
-    cache_key = _translate_cache_key(b.source_locale, b.target_locale, dict(b.source))
+    src, tgt = b.source_locale, b.target_locale
+    if not b.source:
+        return {'target_locale': tgt, 'source_locale': src, 'values': {}, 'pending': 0, 'retry_after': 0}
+    texts = sorted({text for text in b.source.values() if text.strip()})
+    key_of = {text: string_key(src, tgt, text) for text in texts}
 
-    async with _translate_lock(cache_key):
-        values = _translate_cache_get(cache_key)
-        if values is None:
-            values = await _db_translate_get(cache_key)
-            if values is not None:
-                _translate_cache_put(cache_key, values)
-        if values is None:
-            if TRANSLATOR_KEY:
-                values = await _azure_translate(b)
-            if values is None and AI_PROVIDER == 'openai':
-                if not OPENAI_API_KEY:
-                    raise HTTPException(503, "AI provider 'openai' configured but OPENAI_API_KEY is not set")
-                values = await _openai_translate(b)
-            if values is None:
-                values = dict(b.source)
-            await _db_translate_put(cache_key, b.source_locale, b.target_locale, values)
-            _translate_cache_put(cache_key, values)
+    found = STRING_CACHE.get_many(key_of.values())
+    missing = [text for text in texts if key_of[text] not in found]
+    if missing:
+        from_db = await _db_strings_get([key_of[text] for text in missing])
+        STRING_CACHE.put_many(from_db)
+        found.update(from_db)
+        missing = [text for text in missing if key_of[text] not in found]
 
-    for key, value in b.source.items():
-        values.setdefault(key, value)
-    return {'target_locale': b.target_locale, 'source_locale': b.source_locale, 'values': values}
+    if missing:
+        # One translation run per language pair at a time; later callers reuse its work.
+        async with _translate_lock(f'{src}->{tgt}'):
+            from_db = await _db_strings_get([key_of[text] for text in missing])
+            found.update(from_db)
+            missing = [text for text in missing if key_of[text] not in found]
+            translated: dict[str, str] | None = {}
+            deadline = time.monotonic() + MAX_WAIT_SECONDS
+            if missing and TRANSLATOR_KEY and tgt not in AZURE_UNSUPPORTED:
+                translated = await _azure_translate_texts(missing, src, tgt, deadline)
+                if translated is None:
+                    AZURE_UNSUPPORTED.add(tgt)
+                    translated = {}
+            still = [text for text in missing if text not in translated]
+            use_llm = still and (not TRANSLATOR_KEY or tgt in AZURE_UNSUPPORTED)
+            if use_llm and AI_PROVIDER == 'openai' and OPENAI_API_KEY:
+                try:
+                    keyed = {f'k{index}': text for index, text in enumerate(still)}
+                    result = await _openai_translate(TranslateRequest(
+                        target_locale=tgt, source_locale=src, source=keyed))
+                    translated.update({keyed[key]: value for key, value in result.items()
+                                       if key in keyed and value})
+                except HTTPException:
+                    logger.warning('LLM translation failed for %s; leaving strings pending', tgt)
+            new_values = {key_of[text]: value for text, value in translated.items()}
+            STRING_CACHE.put_many(new_values)
+            await _db_strings_put(src, tgt, new_values)
+            found.update(new_values)
+            missing = [text for text in missing if key_of[text] not in found]
+
+    values = {key: found.get(key_of.get(text, ''), text) for key, text in b.source.items()}
+    pending_chars = sum(len(text) for text in missing)
+    return {
+        'target_locale': tgt,
+        'source_locale': src,
+        'values': values,
+        'pending': len(missing),
+        'retry_after': TRANSLATE_BUDGET.retry_hint(pending_chars) if missing else 0,
+    }
 
 
 async def _openai_run(capability: str, purpose: str, redacted_input: str) -> str:

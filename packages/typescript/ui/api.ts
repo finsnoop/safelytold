@@ -1026,7 +1026,20 @@ export interface TranslateResult {
   target_locale: string;
   source_locale: string;
   values: Record<string, string>;
+  /** Strings the gateway could not translate yet (rate limits); returned in English. */
+  pending?: number;
+  /** Seconds to wait before asking again for the pending strings. */
+  retry_after?: number;
 }
+
+/** A translated dictionary plus how much is still on its way. */
+export interface CachedTranslation {
+  values: Record<string, string>;
+  pending: number;
+  retryAfter: number;
+}
+
+const TRANSLATE_CHUNK = 300; // keys per request; the gateway accepts up to 1,024
 
 /** Translate a UI dictionary into any language via the AI gateway (Azure Translator). */
 export function translateMessages(
@@ -1110,7 +1123,7 @@ export async function translateMessagesCached(
   targetLocale: string,
   source: Record<string, string>,
   sourceLocale = 'en',
-): Promise<Record<string, string>> {
+): Promise<CachedTranslation> {
   const cache = loadTranslationCache();
   const entry = cache[targetLocale];
 
@@ -1122,7 +1135,7 @@ export async function translateMessagesCached(
   }
 
   if (Object.keys(changed).length === 0 && entry) {
-    return entry.values;
+    return { values: entry.values, pending: 0, retryAfter: 0 };
   }
 
   const values: Record<string, string> = {};
@@ -1132,11 +1145,20 @@ export async function translateMessagesCached(
     }
   }
 
-  const result = await translateMessages(targetLocale, changed, sourceLocale);
-  for (const key of Object.keys(result.values)) {
-    values[key] = result.values[key];
+  // Sequential chunks keep each request small; the gateway paces provider calls
+  // and reports anything it could not translate in time as `pending`.
+  let pending = 0;
+  let retryAfter = 0;
+  const keys = Object.keys(changed);
+  for (let start = 0; start < keys.length; start += TRANSLATE_CHUNK) {
+    const chunk: Record<string, string> = {};
+    for (const key of keys.slice(start, start + TRANSLATE_CHUNK)) chunk[key] = changed[key];
+    const result = await translateMessages(targetLocale, chunk, sourceLocale);
+    for (const key of Object.keys(result.values)) values[key] = result.values[key];
+    pending += result.pending ?? 0;
+    retryAfter = Math.max(retryAfter, result.retry_after ?? 0);
   }
-  for (const key of Object.keys(changed)) {
+  for (const key of keys) {
     if (!(key in values)) values[key] = source[key];
   }
 
@@ -1150,7 +1172,7 @@ export async function translateMessagesCached(
   }
   cache[targetLocale] = { hashes, values };
   saveTranslationCache(cache);
-  return values;
+  return { values, pending, retryAfter };
 }
 
 /* ------------------------------------------------------------------ */

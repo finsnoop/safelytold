@@ -883,5 +883,6 @@
   "home_final_body": "Start a report, or come back to one you have already made.",
   "home_faq_emergency_link": "Open emergency numbers",
   "ai_yes": "Yes",
-  "ai_no": "No"
+  "ai_no": "No",
+  "ph_translation_partial": "Translating the rest of the page. Some text will stay in English for a moment."
 }

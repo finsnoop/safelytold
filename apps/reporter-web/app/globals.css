@@ -823,8 +823,7 @@ body:has(.reporter-home) .helpme-fab {
 .portal-disclosure[open] summary::after { transform: rotate(-135deg) translateY(-3px); }
 .portal-disclosure summary:hover { color: var(--accent); }
 
-@media (prefers-color-scheme: dark) {
-  /* Light accent in dark mode needs dark text for contrast. */
-  :root:not([data-theme='light']) .mk-bubble-in,
-  :root:not([data-theme='light']) .mk-send { color: #04232a; }
-}
+/* Light accent in dark mode needs dark text for contrast. */
+:root[data-theme='dark'] .mk-bubble-in,
+:root[data-theme='dark'] .mk-send { color: #04232a; }
+
