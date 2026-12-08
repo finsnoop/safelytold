@@ -167,7 +167,7 @@ export function PublicHeader() {
               </Link>
             ))}
             <Link href="/report" className="btn btn-primary btn-sm">
-              {t('ph_helpme')}
+              {t('home_start_report')}
             </Link>
 
           </nav>

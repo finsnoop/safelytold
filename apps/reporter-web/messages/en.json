@@ -1,4 +1,11 @@
 {
+  "home_portal_title": "SafelyTold reporting portal",
+  "home_portal_intro": "Raise a concern or return to a report you’ve already submitted.",
+  "home_start_report": "Start a report",
+  "home_start_report_info": "Choose a reporting channel and tell us what happened.",
+  "home_follow_report": "Follow up on a report",
+  "home_follow_report_info": "Use your report code and recovery secret to open your secure mailbox.",
+  "home_portal_guide": "Before you report",
   "nav_home": "Home",
   "nav_pricing": "For organisations",
   "nav_report": "HELP ME",

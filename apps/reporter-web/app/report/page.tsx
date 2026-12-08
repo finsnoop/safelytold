@@ -290,7 +290,7 @@ function ReportPageInner() {
   }
 
   return (
-    <main className="shell">
+    <main className="shell report-workspace">
       <PageHeader
         eyebrow={t('rpt_eyebrow')}
         title={t('rpt_page_title')}
@@ -298,22 +298,21 @@ function ReportPageInner() {
         actions={<Button variant="danger" size="sm" onClick={quickExit}>{t('rpt_quick_exit')}</Button>}
       />
       {!reportingContext && (
-        <Panel title="Choose your reporting organisation">
-          <p className="muted">Reports must enter through an active organisation channel. The server—not this browser—binds the report to that organisation.</p>
-          <Field label="Organisation reporting code" hint={'Your organisation supplies this code — it is printed on your reporting materials. Codes look like "XXXX-XXXX-XXXX".'}>
-            <Input value={organisation} onChange={(event) => setOrganisation(event.target.value)} placeholder="XXXX-XXXX-XXXX" autoComplete="off" spellCheck={false} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); openOrganisation(); } }} />
-          </Field>
-          {organisationError && <Alert tone="danger" title="Organisation unavailable">{organisationError}</Alert>}
-          <Button onClick={openOrganisation} loading={resolvingOrganisation}>Continue to organisation</Button>
-          <hr className="divider" />
-          <p className="muted" style={{ fontSize: '0.85rem', margin: '4px 0 12px' }}>
-            No organisation code? File a public-interest concern — no identity, no employer, no organisation required.
-          </p>
-          {publicError && <Alert tone="danger" title="Public interest reporting unavailable">{publicError}</Alert>}
-          <div className="row">
+        <div className="report-channel-grid">
+          <Panel title="Report to an organisation">
+            <p>Use the reporting code supplied by your organisation to send your report to its channel.</p>
+            <Field label="Organisation reporting code">
+              <Input value={organisation} onChange={(event) => setOrganisation(event.target.value)} placeholder="XXXX-XXXX-XXXX" autoComplete="off" spellCheck={false} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); openOrganisation(); } }} />
+            </Field>
+            {organisationError && <Alert tone="danger" title="Organisation unavailable">{organisationError}</Alert>}
+            <Button onClick={openOrganisation} loading={resolvingOrganisation}>Continue to organisation</Button>
+          </Panel>
+          <Panel title="Report a public-interest concern">
+            <p>You can start without an organisation code or employer details.</p>
+            {publicError && <Alert tone="danger" title="Public interest reporting unavailable">{publicError}</Alert>}
             <Button variant="secondary" onClick={openPublicInterest} loading={publicLoading}>File a public-interest concern</Button>
-          </div>
-        </Panel>
+          </Panel>
+        </div>
       )}
       {reportingContext && (
         <Alert tone="info" title={`You are reporting to ${reportingContext.organisation.display_name}`}>
@@ -328,14 +327,16 @@ function ReportPageInner() {
           {t('rpt_device_alert_body')}
         </p>
       </Alert>
-      <Panel title={t('rpt_safety_tips_title')} subtitle={t('rpt_safety_tips_subtitle')}>
+      <details className="portal-disclosure report-wizard-tips">
+        <summary>{t('rpt_safety_tips_title')}</summary>
+        <p>{t('rpt_safety_tips_subtitle')}</p>
         <ul>
           <li>{t('rpt_tip_1')}</li>
           <li>{t('rpt_tip_2')}</li>
           <li>{t('rpt_tip_3')}</li>
           <li>{t('rpt_tip_4')}</li>
         </ul>
-      </Panel>
+      </details>
 
       {error && <Alert tone="danger" title={t('rpt_error_title')}>{error}</Alert>}
 

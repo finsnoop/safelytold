@@ -1,4 +1,11 @@
 {
+  "home_portal_title": "Ingosi yokubika ye-SafelyTold",
+  "home_portal_intro": "Bika ukukhathazeka noma ubuyele embikweni osuwuthumele.",
+  "home_start_report": "Qala umbiko",
+  "home_start_report_info": "Khetha indlela yokubika bese usitshela ukuthi kwenzekeni.",
+  "home_follow_report": "Landela umbiko",
+  "home_follow_report_info": "Sebenzisa ikhodi yombiko nemfihlo yokubuyisela ukuvula ibhokisi lakho lemilayezo elivikelekile.",
+  "home_portal_guide": "Ngaphambi kokubika",
   "nav_home": "Ikhaya",
   "nav_pricing": "Okwezinhlangano",
   "nav_report": "HELP ME",

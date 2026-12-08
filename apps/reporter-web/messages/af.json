@@ -1,4 +1,11 @@
 {
+  "home_portal_title": "SafelyTold-aanmeldingsportaal",
+  "home_portal_intro": "Meld ’n saak aan of keer terug na ’n verslag wat jy reeds ingedien het.",
+  "home_start_report": "Begin ’n verslag",
+  "home_start_report_info": "Kies ’n aanmeldingskanaal en vertel ons wat gebeur het.",
+  "home_follow_report": "Volg ’n verslag op",
+  "home_follow_report_info": "Gebruik jou verslagkode en herstelgeheim om jou veilige posbus oop te maak.",
+  "home_portal_guide": "Voordat jy aanmeld",
   "nav_home": "Tuis",
   "nav_pricing": "Vir organisasies",
   "nav_report": "HELP ME",

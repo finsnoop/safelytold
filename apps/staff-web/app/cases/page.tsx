@@ -2,10 +2,9 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Badge, Button, DataTable, EmptyState, PageHeader, Panel, Segmented, StatusPill } from '@safelytold/ui/components';
+import { Alert, Badge, Button, DataTable, EmptyState, Input, PageHeader, Panel, Segmented, StatusPill } from '@safelytold/ui/components';
 import { listCases, type CaseView } from '@safelytold/ui/api';
 import { useSession } from '@safelytold/ui/context';
-import { useToast } from '@safelytold/ui/context';
 import { formatDate } from '@safelytold/ui/hooks';
 
 type Filter = 'all' | 'triage' | 'active' | 'closed';
@@ -14,43 +13,47 @@ const TRIAGE_STATUSES = ['unverified', 'triage'];
 
 export default function CasesPage() {
   const { session } = useSession();
-  const { push } = useToast();
   const [rows, setRows] = useState<CaseView[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<Filter>('all');
+  const [query, setQuery] = useState('');
+  const [error, setError] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       setRows(await listCases(session));
+      setError('');
     } catch (e) {
-      push(e instanceof Error ? e.message : 'Could not load cases', 'danger');
+      setError(e instanceof Error ? e.message : 'Could not load cases');
     } finally {
       setLoading(false);
     }
-  }, [session, push]);
+  }, [session]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const filtered = useMemo(
-    () =>
-      rows.filter((row) => {
-        if (filter === 'triage') return TRIAGE_STATUSES.includes(row.status);
-        if (filter === 'active') return row.status !== 'closed';
-        if (filter === 'closed') return row.status === 'closed';
-        return true;
-      }),
-    [rows, filter],
-  );
+  const queues = useMemo(() => ({
+    all: rows,
+    triage: rows.filter((row) => TRIAGE_STATUSES.includes(row.status)),
+    active: rows.filter((row) => row.status !== 'closed'),
+    closed: rows.filter((row) => row.status === 'closed'),
+  }), [rows]);
+  const reference = query.trim().toLowerCase();
+  const filtered = queues[filter].filter((row) => row.public_reference.toLowerCase().includes(reference));
+  const isFiltered = filter !== 'all' || Boolean(reference);
+
+  function clearFilters() {
+    setFilter('all');
+    setQuery('');
+  }
 
   return (
     <main className="shell">
       <PageHeader
-        eyebrow="Case management"
         title="Case queue"
-        subtitle="Tenant-isolated cases returned by the case service using your verified Keycloak identity."
         actions={
           <Button variant="secondary" onClick={() => void load()} loading={loading}>
             Refresh
@@ -58,28 +61,42 @@ export default function CasesPage() {
         }
       />
 
+      {error && <Alert tone="danger" title="Could not refresh the case queue">{error}</Alert>}
       <Panel padded={false}>
-        <div className="panel-toolbar">
+        <div className="panel-toolbar case-queue-toolbar">
           <Segmented
             ariaLabel="Filter cases"
             value={filter}
             onChange={setFilter}
             options={[
               { value: 'all', label: `All (${rows.length})` },
-              { value: 'triage', label: 'Triage' },
-              { value: 'active', label: 'Active' },
-              { value: 'closed', label: 'Closed' },
+              { value: 'triage', label: `Triage (${queues.triage.length})` },
+              { value: 'active', label: `Active (${queues.active.length})` },
+              { value: 'closed', label: `Closed (${queues.closed.length})` },
             ]}
           />
+          <Input
+            type="search"
+            aria-label="Find a case by reference"
+            placeholder="Find a case by reference"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
         </div>
+        {!loading && !error && isFiltered && (
+          <div className="case-queue-results">
+            <span role="status">{filtered.length} of {rows.length} cases</span>
+            <Button variant="ghost" size="sm" onClick={clearFilters}>Clear filters</Button>
+          </div>
+        )}
 
         <DataTable
           keyField="id"
           loading={loading}
           empty={
             <EmptyState
-              title="No cases"
-              description="Cases assigned to this tenant appear here."
+              title={error ? 'Case data unavailable' : isFiltered ? 'No matching cases' : 'No cases yet'}
+              description={error ? 'Refresh to try again.' : isFiltered ? 'Clear the filters or try another case reference.' : 'New cases will appear here when they are available.'}
             />
           }
           columns={[
