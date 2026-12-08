@@ -22,7 +22,7 @@ class IdentityIn(BaseModel):external_subject:str=Field(min_length=2,max_length=1
 class InviteIn(BaseModel):invitee_email:EmailStr;case_id:UUID;role:str;expires_at:datetime
 class GrantIn(BaseModel):subject_id:str=Field(min_length=2,max_length=160);resource_id:UUID;actions:set[str]=Field(min_length=1);purpose:str=Field(min_length=3,max_length=240);approved_by:list[str]=Field(min_length=2);valid_from:datetime;valid_until:datetime
 def admin(c):
- if not c.roles.intersection({'tenant_admin','platform_super_admin'}):raise HTTPException(403,'Tenant administrator role required')
+  if not c.roles.intersection({'tenant_admin','tenant_owner','platform_super_admin'}):raise HTTPException(403,'Tenant administrator role required')
 def validate_role(role):
  if role not in ALLOWED_ROLES:raise HTTPException(422,'Unsupported role')
 async def own(db,model,id,tenant):

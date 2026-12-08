@@ -25,6 +25,9 @@ dependencies = [
   "opentelemetry-exporter-otlp>=1.33,<2",
   "python-multipart>=0.0.20,<1",
   "PyYAML>=6.0.2,<7",
+  "presidio-analyzer>=2.2,<3",
+  "presidio-anonymizer>=2.2,<3",
+  "mistralai>=1.0,<2",
 ]
 
 [project.optional-dependencies]

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Badge, Button, EmptyState, Field, Input, PageHeader, Panel, Select, Checkbox } from '@safelytold/ui/components';
-import { createRecord, listRecords, type RecordView } from '@safelytold/ui/api';
+import type { RecordView } from '@safelytold/ui/api';
 import { decryptString, encryptString, loadOrCreateVaultKey } from '@safelytold/ui/crypto';
 import { useI18n, useToast } from '@safelytold/ui/context';
 import { formatDate } from '@safelytold/ui/hooks';
@@ -10,6 +10,25 @@ import { loadReporterCase } from '../../../lib/reporter';
 
 const RELATIONSHIPS = ['colleague', 'manager', 'union representative', 'family member', 'health professional', 'legal representative', 'other'];
 const PERMISSIONS = ['receive_updates', 'attend_meetings', 'receive_messages', 'view_case_status'];
+
+function invitationStorageKey(caseId: string): string {
+  return `safelytold:support-invitations:${caseId}`;
+}
+
+function readLocalInvitations(caseId: string): RecordView[] {
+  try {
+    const raw = window.localStorage.getItem(invitationStorageKey(caseId));
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalInvitation(caseId: string, invitation: RecordView): void {
+  const invitations = readLocalInvitations(caseId);
+  window.localStorage.setItem(invitationStorageKey(caseId), JSON.stringify([...invitations, invitation]));
+}
 
 export default function SupportPage() {
   const { t } = useI18n();
@@ -28,7 +47,7 @@ export default function SupportPage() {
   const refresh = useCallback(async (id: string) => {
     setLoading(true);
     try {
-      const records = await listRecords('support', null);
+      const records = readLocalInvitations(id);
       const mine = records.filter((r) => r.payload.case_id === id && r.kind === 'support_invitation');
       setInvitations(mine);
       let key: CryptoKey | null = null;
@@ -81,10 +100,12 @@ export default function SupportPage() {
         key,
         JSON.stringify({ name: name.trim(), contact: contact.trim() }),
       );
-      await createRecord(
-        'support',
-        'support_invitation',
-        {
+      writeLocalInvitation(caseId, {
+        id: crypto.randomUUID(),
+        tenant_id: 'local-device',
+        kind: 'support_invitation',
+        status: 'pending',
+        payload: {
           case_id: caseId,
           sealed_identity: sealedIdentity,
           relationship,
@@ -92,8 +113,7 @@ export default function SupportPage() {
           status: 'pending',
           created_at: new Date().toISOString(),
         },
-        null,
-      );
+      });
       setName('');
       setContact('');
       setRelationship(RELATIONSHIPS[0]);

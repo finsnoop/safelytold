@@ -15,7 +15,7 @@ class Alert(TenantMixin,Base):
 class AlertIn(BaseModel):alert_type:str=Field(min_length=3,max_length=80);severity:str=Field(pattern='^(low|medium|high|critical)$');resource_ref:str=Field(min_length=2,max_length=240);privacy_safe_context:dict=Field(default_factory=dict)
 class Triage(BaseModel):status:str=Field(pattern='^(acknowledged|contained|false_positive|resolved)$');runbook:str=Field(min_length=3,max_length=160);containment_actions:list[str]=Field(default_factory=list,max_length=30)
 def analyst(c):
- if not c.roles.intersection({'security_analyst','platform_super_admin'}):raise HTTPException(403,'Security analyst role required')
+ if not c.roles.intersection({'security_analyst','tenant_admin','tenant_owner','platform_super_admin'}):raise HTTPException(403,'Security analyst role required')
 @router.post('/alerts',status_code=201)
 async def alert(body:AlertIn,c:ContextDep,db:AsyncSession=Depends(session)):
  analyst(c);await set_tenant(db,c.tenant_id)

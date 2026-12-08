@@ -57,6 +57,7 @@ CONCERN_CATEGORY_CODES = frozenset(CATEGORY_PARENT) | frozenset({
     'fraud_abuse',
     'safety',
     'integrity',
+    'workplace_conduct',
 })
 
 

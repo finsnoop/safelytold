@@ -36,11 +36,11 @@ from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Mapped, mapped_column
 
-from safelytold_common.auth import SuperuserDep, get_context
+from safelytold_common.auth import AIReviewerDep, SuperuserDep, get_context
 from safelytold_common.config import Settings, settings
 from safelytold_common.context import RequestContext
 from safelytold_common.db import Base, session_factory
-from safelytold_common.privacy import redact_text
+from safelytold_common.privacy import redact_pii_with_llm, redact_text
 from safelytold_common.service import create_app
 
 logger = logging.getLogger(__name__)
@@ -107,7 +107,19 @@ CAPABILITY_PROMPTS: dict[str, str] = {
     Capability.REPORTER_WRITING.value: (
         'You are a writing assistant for an anonymous workplace reporting service. Help draft a clear, '
         'neutral, chronological account of the events the reporter describes. Do not add facts, do not '
-        'judge the reporter, and do not advise them to withhold or exaggerate anything.'
+        'judge the reporter, and do not advise them to withhold or exaggerate anything.\n\n'
+        'CRITICAL PRIVACY RULE — Before drafting, scan the input for any personally identifiable '
+        'information (PII) the reporter may have included by mistake. Replace every instance with a '
+        'generic pseudonym:\n'
+        '- Real names → "[PERSON_1]", "[PERSON_2]", etc. (assign consistently, reusing the same '
+        'placeholder for the same person throughout).\n'
+        '- Email addresses → "[EMAIL_REDACTED]".\n'
+        '- Phone numbers → "[PHONE_REDACTED]".\n'
+        '- Physical addresses → "[ADDRESS_REDACTED]".\n'
+        '- ID numbers, employee numbers, usernames → "[ID_REDACTED]".\n'
+        '- Organisation names that could identify individuals in a small team → "[ORGANISATION_REDACTED]".\n'
+        'Keep dates, times, and non-identifying factual details intact. After drafting, add a short '
+        'note listing every substitution you made so the reporter can verify nothing was lost.'
     ),
     Capability.ANONYMITY_SCAN.value: (
         'You are an anonymity scanner. From the redacted text, list every personal identifier you can '
@@ -148,7 +160,6 @@ CAPABILITY_PROMPTS: dict[str, str] = {
 
 
 class Request(BaseModel):
-    tenant_id: UUID | None = None
     case_id: UUID | None = None
     capability: Capability
     purpose: str
@@ -597,15 +608,17 @@ def _run_view(row: AiRun) -> dict[str, Any]:
 async def run(b: Request, ctx: RequestContext | None = Depends(optional_context)) -> dict[str, Any]:
     if b.purpose in PROHIBITED:
         raise HTTPException(422, 'Purpose prohibited by trust charter')
-    safe = redact_text(b.redacted_input)
+    safe = await redact_pii_with_llm(b.redacted_input)
     if AI_PROVIDER != 'openai':
         raise HTTPException(503, f"AI provider '{AI_PROVIDER}' is not supported; configure AI_PROVIDER=openai")
     if not OPENAI_API_KEY:
         raise HTTPException(503, "AI provider 'openai' configured but OPENAI_API_KEY is not set")
     output = await _openai_run(b.capability.value, b.purpose, safe)
-    # Anonymous reporter flows have no tenant yet; fall back to the caller's
-    # context or the platform default so every run is still auditable.
-    tenant_id = b.tenant_id or (ctx.tenant_id if ctx else None) or UUID(DEFAULT_TENANT_ID)
+    # The tenant always comes from the verified staff token; anonymous reporter
+    # runs (which must stay pseudonymous) are recorded against the platform
+    # default tenant so a caller can never write into a tenant it does not
+    # belong to.
+    tenant_id = (ctx.tenant_id if ctx else None) or UUID(DEFAULT_TENANT_ID)
     run_id = uuid4()
     async with session_factory()() as session:
         session.add(
@@ -642,17 +655,20 @@ async def run(b: Request, ctx: RequestContext | None = Depends(optional_context)
 
 @r.get('/runs')
 async def list_runs(
-    _: SuperuserDep,
-    tenant_id: UUID | None = None,
+    ctx: AIReviewerDep,
     capability: str | None = None,
     status: str | None = None,
     limit: int = 100,
     offset: int = 0,
 ) -> dict[str, Any]:
-    """List recorded AI runs for audit and human review (superuser only)."""
+    """List recorded AI runs for audit and human review (superuser only).
+
+    Tenants are always scoped to the caller: platform super admins may query
+    every tenant, everyone else only their own tenant (tenant ids are never
+    accepted from the query string)."""
     query = select(AiRun).order_by(AiRun.requested_at.desc())
-    if tenant_id is not None:
-        query = query.where(AiRun.tenant_id == tenant_id)
+    if 'platform_super_admin' not in ctx.roles:
+        query = query.where(AiRun.tenant_id == ctx.tenant_id)
     if capability:
         query = query.where(AiRun.capability == capability)
     if status:
@@ -664,10 +680,12 @@ async def list_runs(
 
 
 @r.get('/runs/{run_id}')
-async def get_run(run_id: UUID, _: SuperuserDep) -> dict[str, Any]:
+async def get_run(run_id: UUID, ctx: AIReviewerDep) -> dict[str, Any]:
     async with session_factory()() as session:
         row = await session.get(AiRun, run_id)
         if row is None:
+            raise HTTPException(404, 'AI run not found')
+        if 'platform_super_admin' not in ctx.roles and row.tenant_id != ctx.tenant_id:
             raise HTTPException(404, 'AI run not found')
         return _run_view(row)
 
@@ -681,13 +699,15 @@ class ReviewRequest(BaseModel):
 async def review_run(
     run_id: UUID,
     body: ReviewRequest,
-    ctx: SuperuserDep,
+    ctx: AIReviewerDep,
 ) -> dict[str, Any]:
     """Approve or reject an AI draft (superuser only). Advisory output is never
     applied until a human has decided."""
     async with session_factory()() as session:
         row = await session.get(AiRun, run_id)
         if row is None:
+            raise HTTPException(404, 'AI run not found')
+        if 'platform_super_admin' not in ctx.roles and row.tenant_id != ctx.tenant_id:
             raise HTTPException(404, 'AI run not found')
         if row.status != 'awaiting_human_review':
             raise HTTPException(409, f'AI run is already {row.status}')

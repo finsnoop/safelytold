@@ -20,7 +20,7 @@ class PlanIn(BaseModel):
 class CheckInIn(BaseModel):due_at:datetime
 class Complete(BaseModel):risk_band:str=Field(pattern='^(low|medium|high|critical)$');notes:list[str]=Field(default_factory=list,max_length=30);escalation_id:UUID|None=None
 def permit(c):
- if not c.roles.intersection({'case_manager','protection_officer','platform_super_admin'}):raise HTTPException(403,'Protection role required')
+  if not c.roles.intersection({'case_manager','protection_officer','tenant_admin','tenant_owner','platform_super_admin'}):raise HTTPException(403,'Protection role required')
 async def own(db,model,id,tenant):
  row=await db.get(model,id)
  if row is None or row.tenant_id!=tenant:raise HTTPException(404,'Not found')

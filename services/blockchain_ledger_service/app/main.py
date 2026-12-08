@@ -4,6 +4,7 @@ import os
 import secrets
 from datetime import UTC, datetime
 from enum import StrEnum
+from hashlib import sha256
 from typing import Annotated, Any
 from uuid import UUID, uuid4
 

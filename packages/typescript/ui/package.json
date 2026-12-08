@@ -6,6 +6,7 @@
   "exports": {
     "./styles.css": "./styles.css",
     "./components": "./components.tsx",
+    "./charts": "./charts.tsx",
     "./api": "./api.ts",
     "./context": "./context.tsx",
     "./crypto": "./crypto.ts",

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Badge, Button, PageHeader, Panel } from '@safelytold/ui/components';
 import { getSalesCatalogue, type SalesCatalogue, type SalesPlan } from '@safelytold/ui/api';
 
-const FALLBACK_CONTACT = { email: 'sales@datasqan.com', phone: '+27686159700' };
+const FALLBACK_CONTACT = { email: 'sales@datasqan.com', routing_email: 'michael.kateregga@datasqan.com' };
 
 function money(value: number): string {
   return new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(value);
@@ -25,6 +25,7 @@ export default function PricingPage() {
     getSalesCatalogue().then(setCatalogue).catch(() => setError(true));
   }, []);
   const contact = catalogue?.sales_contact ?? FALLBACK_CONTACT;
+  const mailto = `mailto:${contact.routing_email}?subject=${encodeURIComponent('SafelyTold sales enquiry')}`;
 
   return (
     <main className="shell">
@@ -32,7 +33,7 @@ export default function PricingPage() {
         eyebrow="SafelyTold for organisations"
         title="Annual plans for trustworthy reporting and case management"
         subtitle="Reporting is always free for employees, suppliers, customers and members of the public. Subscribing organisations fund the service. Prices exclude VAT."
-        actions={<a href={`mailto:${contact.email}?subject=SafelyTold%20sales%20enquiry`}><Button>Contact sales</Button></a>}
+        actions={<a href={mailto}><Button>Contact sales</Button></a>}
       />
 
       <Alert tone="info" title="Privacy is not a premium feature">
@@ -43,7 +44,7 @@ export default function PricingPage() {
       {!catalogue && !error && <p className="muted">Loading annual plans…</p>}
 
       <div className="grid">
-        {catalogue?.plans.map((plan) => <PlanCard key={plan.code} plan={plan} email={contact.email} />)}
+        {catalogue?.plans.map((plan) => <PlanCard key={plan.code} plan={plan} email={contact.email} routingEmail={contact.routing_email} />)}
       </div>
 
       <div className="split">
@@ -53,8 +54,7 @@ export default function PricingPage() {
         <Panel title="Speak to sales">
           <p>Discuss employee numbers, countries, languages, isolation, SSO, private connectivity, retention and service levels.</p>
           <div className="row">
-            <a href={`mailto:${contact.email}`}><Button>Email {contact.email}</Button></a>
-            <a href={`tel:${contact.phone}`}><Button variant="secondary">Call {contact.phone}</Button></a>
+            <a href={`mailto:${contact.routing_email}?subject=${encodeURIComponent('SafelyTold sales enquiry')}`}><Button>Email {contact.email}</Button></a>
           </div>
         </Panel>
       </div>
@@ -62,7 +62,7 @@ export default function PricingPage() {
   );
 }
 
-function PlanCard({ plan, email }: { plan: SalesPlan; email: string }) {
+function PlanCard({ plan, email, routingEmail }: { plan: SalesPlan; email: string; routingEmail: string }) {
   const monthly = plan.monthly_max
     ? `${money(plan.monthly_equivalent)}–${money(plan.monthly_max)}+`
     : `${plan.price_from ? 'From ' : ''}${money(plan.monthly_equivalent)}`;
@@ -75,7 +75,7 @@ function PlanCard({ plan, email }: { plan: SalesPlan; email: string }) {
       {plan.enterprise_capabilities.length > 0 && (
         <details><summary>Enterprise capabilities</summary><ul>{plan.enterprise_capabilities.map((item) => <li key={item}>{item}</li>)}</ul></details>
       )}
-      <a href={`mailto:${email}?subject=${encodeURIComponent(`${plan.name} enquiry`)}`}><Button variant="secondary">Request a proposal</Button></a>
+      <a href={`mailto:${routingEmail}?subject=${encodeURIComponent(`${plan.name} enquiry`)}`}><Button variant="secondary">Request a proposal</Button></a>
     </Panel>
   );
 }

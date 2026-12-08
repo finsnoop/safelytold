@@ -87,9 +87,26 @@ export class ApiError extends Error {
     public detail: unknown,
     message?: string,
   ) {
-    super(message ?? (typeof detail === 'string' ? detail : `Request failed with status ${status}`));
+    super(message ?? apiErrorMessage(status, detail));
     this.name = 'ApiError';
   }
+}
+
+function apiErrorMessage(status: number, detail: unknown): string {
+  if (typeof detail === 'string' && detail.trim()) return detail;
+  if (detail && typeof detail === 'object' && 'detail' in detail && typeof detail.detail === 'string') return detail.detail;
+  const messages: Record<number, string> = {
+    401: 'Your session has expired. Please sign in again.',
+    403: 'Your account is not authorised for this action.',
+    404: 'The requested information could not be found.',
+    409: 'This action conflicts with the current record state.',
+    422: 'Some information needs correction before continuing.',
+    429: 'Too many requests. Please wait a moment and try again.',
+    500: 'The service is temporarily unavailable. Please try again shortly.',
+    502: 'The service is temporarily unreachable. Please try again shortly.',
+    503: 'This service is temporarily unavailable. Please try again shortly.',
+  };
+  return messages[status] ?? 'The request could not be completed. Please try again.';
 }
 
 export function buildHeaders(session: Session | null, opts: ApiOptions): Record<string, string> {
@@ -243,6 +260,8 @@ export function getRecord(
   return apiFetch(service, `/v1/records/${id}`, { session });
 }
 
+export const getStaffReport=(caseId:string,session:Session):Promise<RecordView>=>apiFetch<RecordView>('intake',`/v1/reports/staff/${caseId}`,{session});
+
 export function createRecord(
   service: ServiceSlug,
   kind: string,
@@ -266,6 +285,13 @@ export const addAllegation=(id:string,taxonomy_code:string,session:Session)=>api
 export const createConflictCheck=(id:string,body:{candidate_subject_id:string;conflicts:string[];decision:'clear'|'conflicted'},session:Session)=>apiFetch<{id:string}>('case',`/v1/cases/${id}/conflict-checks`,{method:'POST',body,session});
 export const createCaseAssignment=(id:string,body:{subject_id:string;role:string;purpose:string;valid_until:string;conflict_check_id:string},session:Session)=>apiFetch('case',`/v1/cases/${id}/assignments`,{method:'POST',body,session});
 
+export interface CasePublicationView { id:string;case_id:string;public_reference:string;jurisdiction_code:string;severity_band:string;taxonomy_codes:string[];classification:string|null;status:string;summary:string;published_at:string|null;created_at:string;updated_at:string }
+export const getCasePublication=(id:string,session:Session)=>apiFetch<CasePublicationView|null>('case',`/v1/cases/${id}/publications`,{session});
+export const publishCasePublication=(id:string,body:{summary:string;classification:string|null;taxonomy_codes:string[]},session:Session)=>apiFetch<CasePublicationView>('case',`/v1/cases/${id}/publications`,{method:'PUT',body,session});
+export const unpublishCasePublication=(id:string,session:Session)=>apiFetch<CasePublicationView>('case',`/v1/cases/${id}/publications`,{method:'DELETE',session});
+export interface PublicCaseSearchResult { public_reference:string;jurisdiction_code:string;severity_band:string;taxonomy_codes:string[];classification:string|null;status:string;summary:string;published_at:string }
+export const searchPublicCases=(query?:{q?:string;jurisdiction?:string;taxonomy?:string;limit?:number}):Promise<PublicCaseSearchResult[]>=>{const qs=new URLSearchParams();if(query?.q)qs.set('q',query.q);if(query?.jurisdiction)qs.set('jurisdiction',query.jurisdiction);if(query?.taxonomy)qs.set('taxonomy',query.taxonomy);if(typeof query?.limit==='number')qs.set('limit',String(query.limit));const suffix=qs.size>0?`?${qs.toString()}`:'';return apiFetch('case',`/v1/cases/public${suffix}`,{session:null});}
+
 export interface InvestigationView {id:string;tenant_id:string;case_id:string;status:string;scope:string;issue_ids:string[];evidence_sources:string[];milestones:Record<string,unknown>[];created_at:string}
 export const listInvestigations=(caseId:string,session:Session)=>apiFetch<InvestigationView[]>('investigation',`/v1/investigations/case/${caseId}`,{session});
 export const createInvestigation=(body:{case_id:string;issue_ids:string[];scope:string;evidence_sources:string[];milestones:Record<string,unknown>[]},session:Session)=>apiFetch<InvestigationView>('investigation','/v1/investigations',{method:'POST',body,session});
@@ -286,6 +312,7 @@ export const listSupportReferrals=(session:Session,caseId?:string)=>apiFetch<any
 export const createSupportReferral=(body:Record<string,unknown>,session:Session)=>apiFetch('support','/v1/support/referrals',{method:'POST',body,session});
 
 export const listPrivacyRequests=(session:Session)=>apiFetch<any[]>('privacy','/v1/privacy/requests',{session});
+export const listPrivacyConsents=(session:Session)=>apiFetch<any[]>('privacy','/v1/privacy/consents',{session});
 export const createPrivacyRequest=(body:Record<string,unknown>,session:Session)=>apiFetch('privacy','/v1/privacy/requests',{method:'POST',body,session});
 export const decidePrivacyRequest=(id:string,body:Record<string,unknown>,session:Session)=>apiFetch('privacy',`/v1/privacy/requests/${id}/decision`,{method:'POST',body,session});
 export const listPrivacyBreaches=(session:Session)=>apiFetch<any[]>('privacy','/v1/privacy/breaches',{session});
@@ -304,6 +331,112 @@ export const listLedgerAnchors=(session:Session)=>apiFetch<any[]>('ledger','/v1/
 export const listEvidence=(session:Session,caseId?:string)=>apiFetch<any[]>('evidence',`/v1/evidence${caseId?`?case_id=${caseId}`:''}`,{session});
 export const getAnalyticsTrends=(metric:string,start:string,end:string,session:Session)=>apiFetch<any>('analytics',`/v1/analytics/trends?metric=${encodeURIComponent(metric)}&start=${start}&end=${end}`,{session});
 export const getManagementReport=(start:string,end:string,session:Session)=>apiFetch<any>('analytics',`/v1/analytics/management-report?start=${start}&end=${end}`,{session});
+
+/* ------------------------------------------------------------------ */
+/* Analytics dashboard (metric catalogue + time-series with spikes)    */
+/* ------------------------------------------------------------------ */
+
+export interface AnalyticsMetricMeta {
+  name: string;
+  label: string;
+  description?: string;
+  dimension_labels?: Record<string, string>;
+  aliases?: string[];
+}
+
+export interface AnalyticsCohort {
+  dimensions: Record<string, string>;
+  value: number | null;
+  suppressed: boolean;
+}
+
+export interface AnalyticsPeriodPoint {
+  period: string;
+  value: number | null;
+  suppressed: boolean;
+  cohort_count: number;
+  delta: number | null;
+  delta_pct: number | null;
+  spike: boolean;
+  spike_reasons: string[];
+  cohorts: AnalyticsCohort[];
+}
+
+export interface AnalyticsSpike {
+  period: string;
+  value: number;
+  deviation: number | null;
+  reason: string;
+}
+
+export interface AnalyticsCohortRank {
+  dimensions: Record<string, string>;
+  value: number | null;
+  suppressed: boolean;
+  share: number | null;
+}
+
+export interface AnalyticsMetricDashboard {
+  metric: string;
+  label: string;
+  description?: string;
+  dimension_labels?: Record<string, string>;
+  total: number | null;
+  latest: AnalyticsPeriodPoint | null;
+  previous: AnalyticsPeriodPoint | null;
+  delta: number | null;
+  delta_pct: number | null;
+  trend: 'up' | 'down' | 'flat' | null;
+  period_start: string;
+  period_end: string;
+  periods: AnalyticsPeriodPoint[];
+  spikes: AnalyticsSpike[];
+  top_cohorts: AnalyticsCohortRank[];
+}
+
+export interface AnalyticsDashboard {
+  period_start: string;
+  period_end: string;
+  generated_at: string;
+  privacy_threshold: number;
+  contains_narratives: false;
+  metrics: Record<string, AnalyticsMetricDashboard>;
+}
+
+export function getAnalyticsMetrics(session: Session): Promise<{ metrics: AnalyticsMetricMeta[] }> {
+  return apiFetch('analytics', '/v1/analytics/metrics', { session });
+}
+
+export function getAnalyticsDashboard(
+  start: string,
+  end: string,
+  session: Session,
+  privacyThreshold = 5,
+): Promise<AnalyticsDashboard> {
+  const qs = new URLSearchParams({ start, end, privacy_threshold: String(privacyThreshold) });
+  return apiFetch('analytics', `/v1/analytics/dashboard?${qs.toString()}`, { session });
+}
+
+/**
+ * Download the reporting window as CSV from the server-side export engine.
+ * Fetched with the same auth headers as the dashboard, then handed to the
+ * caller as a Blob so the page can trigger a normal browser download.
+ */
+export async function exportAnalyticsCsv(
+  start: string,
+  end: string,
+  session: Session,
+  privacyThreshold = 5,
+): Promise<Blob> {
+  const qs = new URLSearchParams({ start, end, privacy_threshold: String(privacyThreshold) });
+  const url = `${GATEWAY_BASE}/v1/gateway/analytics/v1/analytics/export/csv?${qs.toString()}`;
+  const response = await fetch(url, { headers: buildHeaders(session, {}) });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => null);
+    throw new ApiError(response.status, detail);
+  }
+  return response.blob();
+}
 
 export type OperationsArea = 'awareness' | 'training' | 'qa' | 'continuity' | 'coverage' | 'hotline' | 'reporting';
 
@@ -381,7 +514,7 @@ export interface SalesPlan {
 
 export interface SalesCatalogue {
   plans: SalesPlan[];
-  sales_contact: { email: string; phone: string };
+  sales_contact: { email: string; routing_email: string };
 }
 
 export function getSalesCatalogue(): Promise<SalesCatalogue> {
@@ -391,6 +524,13 @@ export function getSalesCatalogue(): Promise<SalesCatalogue> {
 export function resolveReportingContext(organisation: string, channel = 'open'): Promise<ReportingContext> {
   return apiFetch('tenancy', '/v1/reporting/resolve', {
     method: 'POST', body: { organisation, channel }, session: null,
+  });
+}
+
+/** Privacy-safe general-public channel: no organisation code or identity needed. */
+export function resolvePublicReportingContext(): Promise<ReportingContext> {
+  return apiFetch('tenancy', '/v1/reporting/public-session', {
+    method: 'POST', body: {}, session: null,
   });
 }
 
@@ -416,6 +556,39 @@ export function reporterSession(
     method: 'POST',
     body: { public_code: publicCode, recovery_secret: recoverySecret },
     session: null,
+  });
+}
+
+/** The reporter's own intake record, guarded by their short-lived reporter JWT. */
+export function getReporterReport(caseId: string, token: string): Promise<RecordView> {
+  return apiFetch('intake', `/v1/reports/${caseId}`, {
+    session: null,
+    headers: { authorization: `Bearer ${token}` },
+  });
+}
+
+export interface ReporterTrackingView {
+  case: {
+    id: string;
+    tenant_id: string;
+    public_reference: string;
+    status: string;
+    jurisdiction_code: string;
+    severity_band: string;
+    workflow_id: string;
+    policy_version_id: string;
+    created_at: string;
+    updated_at: string;
+    closed_at: string | null;
+  };
+  records: RecordView[];
+}
+
+/** Case lifecycle progress visible to the reporter who owns it (reporter JWT). */
+export function getReporterTracking(caseId: string, token: string): Promise<ReporterTrackingView> {
+  return apiFetch('case', '/v1/cases/reporter/tracking', {
+    session: null,
+    headers: { authorization: `Bearer ${token}` },
   });
 }
 

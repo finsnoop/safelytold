@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { Alert, Badge, Button, DataTable, EmptyState, Field, Input, Kv, PageHeader, Panel, StatusPill } from '@safelytold/ui/components';
-import { getRecord, listMailboxMessages, listRecords, reporterSession, type MailboxMessage, type RecordView } from '@safelytold/ui/api';
+import { getReporterReport, getReporterTracking, listMailboxMessages, reporterSession, type MailboxMessage, type RecordView, type ReporterTrackingView } from '@safelytold/ui/api';
 import { decryptString, importKeyBase64 } from '@safelytold/ui/crypto';
 import { useI18n, useToast } from '@safelytold/ui/context';
 import { formatDate } from '@safelytold/ui/hooks';
@@ -24,8 +24,7 @@ export default function CasePage() {
   const [secret, setSecret] = useState('');
   const [opening, setOpening] = useState(false);
   const [report, setReport] = useState<RecordView | null>(null);
-  const [caseRecords, setCaseRecords] = useState<RecordView[]>([]);
-  const [protection, setProtection] = useState<RecordView[]>([]);
+  const [tracking, setTracking] = useState<ReporterTrackingView | null>(null);
   const [messages, setMessages] = useState<MailboxMessage[]>([]);
   const [narrative, setNarrative] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -36,6 +35,7 @@ export default function CasePage() {
     if (stored) {
       setCaseId(stored.caseId);
       setPublicCode(stored.publicCode);
+      if (stored.publicCode && !code) setCode(stored.publicCode);
       if (stored.token) setToken(stored.token);
     }
   }, []);
@@ -43,16 +43,18 @@ export default function CasePage() {
   const loadCase = useCallback(async (id: string, access: string | null) => {
     setLoading(true);
     setError(null);
+    if (!access) {
+      setLoading(false);
+      return;
+    }
     try {
-      const [reportRecord, caseList, protectionList, mailboxList] = await Promise.all([
-        getRecord('intake', id, null).catch(() => null),
-        listRecords('case', null, { caseId: id, limit: 1000 }),
-        listRecords('protection', null, { caseId: id, limit: 1000 }),
-        access ? listMailboxMessages(id, access).catch(() => []) : Promise.resolve([]),
+      const [reportRecord, trackingView, mailboxList] = await Promise.all([
+        getReporterReport(id, access).catch(() => null),
+        getReporterTracking(id, access).catch(() => null),
+        listMailboxMessages(id, access).catch(() => []),
       ]);
       setReport(reportRecord);
-      setCaseRecords(caseList ?? []);
-      setProtection(protectionList ?? []);
+      setTracking(trackingView);
       setMessages(mailboxList ?? []);
 
       const raw = localStorage.getItem(`wpc:reporter:narrative:${id}`);
@@ -70,7 +72,7 @@ export default function CasePage() {
   }, []);
 
   useEffect(() => {
-    if (caseId) loadCase(caseId, token);
+    if (caseId && token) loadCase(caseId, token);
   }, [caseId, token, loadCase]);
 
   async function open(event: FormEvent<HTMLFormElement>) {
@@ -96,11 +98,11 @@ export default function CasePage() {
     }
   }
 
-  const caseStatusRecord = caseRecords.find((r) => r.kind === 'case');
-  const status = (caseStatusRecord?.payload as Record<string, string> | undefined)?.status;
+  const status = tracking?.case.status ?? (report?.payload as Record<string, string> | undefined)?.status ?? 'unverified';
+  const statusLabel = CASE_STATUS_LABELS[status] ?? CASE_STATUS_LABELS.unverified;
   const activeMessages = messages.length;
 
-  if (!caseId) {
+  if (!caseId || !token) {
     return (
       <main className="shell">
         <PageHeader eyebrow={t('cse_eyebrow')} title={t('cse_track_title')} subtitle={t('cse_track_subtitle')} />
@@ -143,11 +145,11 @@ export default function CasePage() {
       {report && (
         <div className="grid">
           <Panel title={t('cse_status_title')}>
-            <StatusPill status={status ?? (report.payload as Record<string, unknown>).status as string} label={t(CASE_STATUS_LABELS[status ?? 'unverified'].key)} />
+            <StatusPill status={status} label={t(statusLabel.key)} />
             <Kv
               columns={1}
               items={[
-                { label: t('cse_kv_case_ref'), value: <span className="mono">{caseId}</span> },
+                { label: t('cse_kv_case_ref'), value: <span className="mono">{tracking?.case.public_reference ?? caseId}</span> },
                 { label: t('cse_kv_mode'), value: (report.payload as Record<string, unknown>).mode as string },
                 { label: t('cse_kv_jurisdiction'), value: (report.payload as Record<string, unknown>).jurisdiction_code as string },
                 { label: t('cse_kv_submitted'), value: formatDate((report.payload as Record<string, unknown>).created_at as string) },
@@ -155,18 +157,15 @@ export default function CasePage() {
             />
           </Panel>
           <Panel title={t('cse_protection_title')}>
-            {protection.length === 0 ? (
-              <p className="muted">{t('cse_no_protection_plan')}</p>
+            {(report.payload as Record<string, unknown>).protection_required || (report.payload as Record<string, unknown>).immediate_risk ? (
+              <div>
+                <Badge tone="ok">{t('cse_plan_active')}</Badge>
+                <p className="muted" style={{ margin: '6px 0 0' }}>
+                  {t('cse_protection_requested')}
+                </p>
+              </div>
             ) : (
-              protection.map((p) => (
-                <div key={p.id} style={{ marginBottom: 10 }}>
-                  <Badge tone="ok">{t('cse_plan_active')}</Badge>
-                  <p className="muted" style={{ margin: '6px 0 0' }}>
-                    {(p.payload as Record<string, unknown>).approved_measures as string ?? t('cse_measures_approved')} · {t('cse_next_review')}{' '}
-                    {formatDate((p.payload as Record<string, unknown>).next_review_at as string)}
-                  </p>
-                </div>
-              ))
+              <p className="muted">{t('cse_no_protection_plan')}</p>
             )}
           </Panel>
           <Panel title={t('cse_mailbox_title')}>
@@ -197,7 +196,7 @@ export default function CasePage() {
               { key: 'status', label: t('cse_col_status'), render: (r) => <StatusPill status={r.status} /> },
               { key: 'payload', label: t('cse_col_details'), render: (r) => <span className="mono">{JSON.stringify(r.payload).slice(0, 140)}</span> },
             ]}
-            rows={caseRecords}
+            rows={tracking?.records ?? []}
           />
         </Panel>
       </div>

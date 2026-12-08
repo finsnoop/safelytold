@@ -1,6 +1,6 @@
 'use client';
 
-import { PageHeader, Stat } from '@safelytold/ui/components';
+import { Icon, PageHeader, Stat } from '@safelytold/ui/components';
 import { COMMON_REMEDIES, COMMON_REPORT_TYPES, OUTCOME_SIGNALS, ROOT_CAUSES, type RankedInsight } from '../lib/world-insights';
 import { useI18n } from '@safelytold/ui/context';
 
@@ -44,7 +44,7 @@ export function WorldInsights() {
       />
 
       <div className="insights-privacy">
-        <span aria-hidden>🔒</span>
+        <span aria-hidden><Icon name="lock" size={18} /></span>
         <p>
           <strong>{t('wi_privacy_strong')}</strong> {t('wi_privacy_body')}
         </p>

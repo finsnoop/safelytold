@@ -13,6 +13,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from safelytold_common.auth import SuperuserDep
 from safelytold_common.db import Base, session
 
+from .reporting_code import generate_reporting_code, reporting_code_hash
+
 router = APIRouter(prefix='/v1/admin', tags=['admin'])
 
 
@@ -24,6 +26,7 @@ class Tenant(Base):
     tenancy_tier: Mapped[str] = mapped_column(String(40), default='shared_database')
     home_region: Mapped[str] = mapped_column(String(40))
     status: Mapped[str] = mapped_column(String(20), default='active')
+    reporting_code_hash: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC)
@@ -66,6 +69,16 @@ class TenantView(BaseModel):
     home_region: str
     status: str
     created_at: datetime
+
+
+class TenantCreatedView(TenantView):
+    """Returned exactly once, at tenant creation or code rotation.
+
+    ``reporting_code`` is the printable organisation code an operator hands to
+    the client for distribution to reporters. It is never stored in plaintext
+    and is not available on any read endpoint.
+    """
+    reporting_code: str
 
 
 class LegalEntityCreate(BaseModel):
@@ -111,22 +124,42 @@ async def _load_tenant(tenant_id: UUID, database: AsyncSession) -> Tenant:
     return row
 
 
-@router.post('/tenants', response_model=TenantView, status_code=201)
-async def create_tenant(body: TenantCreate, _: SuperuserDep, database: AsyncSession = Depends(session)) -> TenantView:
+@router.post('/tenants', response_model=TenantCreatedView, status_code=201)
+async def create_tenant(body: TenantCreate, _: SuperuserDep, database: AsyncSession = Depends(session)) -> TenantCreatedView:
     existing = await database.scalar(select(Tenant).where(Tenant.slug == body.slug))
     if existing is not None:
         raise HTTPException(409, f'Tenant slug already in use: {body.slug}')
+    code = generate_reporting_code()
     row = Tenant(
         id=body.id or uuid4(),
         slug=body.slug,
         display_name=body.display_name,
         tenancy_tier=body.tenancy_tier,
         home_region=body.home_region,
+        reporting_code_hash=reporting_code_hash(code),
     )
     database.add(row)
     await database.commit()
     await database.refresh(row)
-    return _tenant_view(row)
+    view = _tenant_view(row)
+    return TenantCreatedView(**view.model_dump(), reporting_code=code)
+
+
+@router.post('/tenants/{tenant_id}/reporting-code', response_model=TenantCreatedView)
+async def rotate_reporting_code(tenant_id: UUID, _: SuperuserDep,
+                                database: AsyncSession = Depends(session)) -> TenantCreatedView:
+    """Mint a fresh organisational reporting code, returning it ONLY this once.
+
+    The previous code is invalidated immediately, so a compromised or printed
+    code can be re-issued securely.
+    """
+    row = await _load_tenant(tenant_id, database)
+    code = generate_reporting_code()
+    row.reporting_code_hash = reporting_code_hash(code)
+    await database.commit()
+    await database.refresh(row)
+    view = _tenant_view(row)
+    return TenantCreatedView(**view.model_dump(), reporting_code=code)
 
 
 @router.get('/tenants', response_model=list[TenantView])

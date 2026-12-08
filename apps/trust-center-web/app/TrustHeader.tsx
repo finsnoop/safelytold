@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Logo, ThemeToggle } from '@safelytold/ui/components';
+import { Icon, Logo, ThemeToggle } from '@safelytold/ui/components';
 
 const LINKS = [
   { href: '/', label: 'Home' },
@@ -11,6 +11,7 @@ const LINKS = [
   { href: '/privacy', label: 'Privacy' },
   { href: '/ai', label: 'AI' },
   { href: '/reports', label: 'Reports' },
+  { href: '/cases', label: 'Published cases' },
 ];
 
 export function TrustHeader() {
@@ -18,7 +19,7 @@ export function TrustHeader() {
   return (
     <>
       <div className="bar-banner">
-        <strong>⚠</strong>
+        <Icon name="alert" size={15} />
         <span>This application is not an emergency service.</span>
       </div>
       <header className="site-header">

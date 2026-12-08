@@ -66,7 +66,7 @@ class AppealDecision(BaseModel): status: str = Field(pattern='^(upheld|varied|di
 
 
 def role(context, allowed: set[str]):
-    if not context.roles.intersection(allowed | {'platform_super_admin'}): raise HTTPException(403, 'Insufficient investigation role')
+    if not context.roles.intersection(allowed | {'platform_super_admin', 'tenant_admin', 'tenant_owner'}): raise HTTPException(403, 'Insufficient investigation role')
 
 
 async def owned(db, model, row_id, tenant_id):

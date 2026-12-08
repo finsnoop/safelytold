@@ -3,7 +3,14 @@ from datetime import date
 import pytest
 from pydantic import ValidationError
 
-from services.tenancy_service.app.sales import CORE_PRIVACY_CONTROLS, PLAN_BY_CODE, PLANS, SubscriptionUpsert
+from services.tenancy_service.app.sales import CORE_PRIVACY_CONTROLS, PLAN_BY_CODE, PLANS, SALES_CONTACT, SubscriptionUpsert
+
+
+def test_sales_contact_omits_phone_and_routes_email() -> None:
+    assert isinstance(SALES_CONTACT, dict)
+    assert 'phone' not in SALES_CONTACT, 'personal phone number must not be exposed'
+    assert SALES_CONTACT.get('email') == 'sales@datasqan.com'
+    assert SALES_CONTACT.get('routing_email') == 'michael.kateregga@datasqan.com'
 
 
 def test_pricing_matches_approved_annual_catalogue() -> None:

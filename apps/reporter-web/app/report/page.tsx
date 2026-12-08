@@ -18,7 +18,7 @@ import {
   Stepper,
   Textarea,
 } from '@safelytold/ui/components';
-import { createTenantReport, createTenantReporterHandle, resolveReportingContext, storeVaultIdentity, runAi, type AiRunResult, type ReportingContext } from '@safelytold/ui/api';
+import { createTenantReport, createTenantReporterHandle, resolvePublicReportingContext, resolveReportingContext, storeVaultIdentity, runAi, type AiRunResult, type ReportingContext } from '@safelytold/ui/api';
 import { useI18n, useToast } from '@safelytold/ui/context';
 import { encryptString, generateRandomKey, exportKeyBase64 } from '@safelytold/ui/crypto';
 import {
@@ -53,7 +53,7 @@ function ReportPageInner() {
   const [jurisdiction, setJurisdiction] = useState('ZA');
   const [immediateRisk, setImmediateRisk] = useState(false);
   const [preservation, setPreservation] = useState(false);
-  const [dates, setDates] = useState('');
+  const [dates, setDates] = useState<{ from: string; to: string }>({ from: '', to: '' });
   const [locations, setLocations] = useState('');
   const [witnesses, setWitnesses] = useState('');
   const [impacts, setImpacts] = useState<string[]>([]);
@@ -82,6 +82,8 @@ function ReportPageInner() {
   const [reportingContext, setReportingContext] = useState<ReportingContext | null>(null);
   const [resolvingOrganisation, setResolvingOrganisation] = useState(Boolean(organisationSlug));
   const [organisationError, setOrganisationError] = useState<string | null>(null);
+  const [publicLoading, setPublicLoading] = useState(false);
+  const [publicError, setPublicError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!organisationSlug) return;
@@ -93,11 +95,33 @@ function ReportPageInner() {
   }, [organisationSlug]);
 
   function openOrganisation() {
-    const slug = organisation.trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
-    if (slug) window.location.assign(`/report?organisation=${encodeURIComponent(slug)}`);
+    const code = normalizeReportingCode(organisation);
+    if (code) window.location.assign(`/report?organisation=${encodeURIComponent(code)}`);
+  }
+
+  async function openPublicInterest() {
+    setPublicLoading(true);
+    setPublicError(null);
+    try {
+      const context = await resolvePublicReportingContext();
+      setMode('anonymous');
+      setReporterType('member_of_public');
+      setJurisdiction('GLOBAL');
+      setReportingContext(context);
+      setOrganisationError(null);
+    } catch (err) {
+      setPublicError(err instanceof Error ? err.message : 'Public interest reporting is not available');
+    } finally {
+      setPublicLoading(false);
+    }
   }
 
   const pii = useMemo(() => detectPii(narrative), [narrative]);
+
+  const offeredModes = useMemo(
+    () => REPORT_MODES.filter((item) => reportingContext?.allowed_modes.includes(item.value) ?? false),
+    [reportingContext],
+  );
 
   function onNarrativeChange(value: string) {
     setNarrative(value);
@@ -158,7 +182,7 @@ function ReportPageInner() {
       const journalCopied = saveToJournal ? await copyToJournal(narrative) : false;
       const encryptedRef = await sealNarrative(narrative);
       const questionnaire = {
-        approximate_dates: dates,
+        approximate_dates: [dates.from, dates.to].filter(Boolean),
         locations,
         witness_refs: witnesses.split(',').map((w) => w.trim()).filter(Boolean),
         impact_categories: impacts,
@@ -256,8 +280,8 @@ function ReportPageInner() {
         throw new Error(payload.error ?? t('rpt_ai_unavailable'));
       }
       const data = await response.json();
-      setLegalAnswer(data.summary ?? t('rpt_no_summary'));
-      setLegalCitations(data.references ?? []);
+      setLegalAnswer(data.answer ?? data.summary ?? t('rpt_no_summary'));
+      setLegalCitations(data.citations ?? data.references ?? []);
     } catch (err) {
       setLegalError(err instanceof Error ? err.message : t('rpt_ai_unavailable'));
     } finally {
@@ -276,11 +300,19 @@ function ReportPageInner() {
       {!reportingContext && (
         <Panel title="Choose your reporting organisation">
           <p className="muted">Reports must enter through an active organisation channel. The server—not this browser—binds the report to that organisation.</p>
-          <Field label="Organisation reporting code" hint="For example: standard-bank. Use the code supplied by your organisation.">
-            <Input value={organisation} onChange={(event) => setOrganisation(event.target.value)} placeholder="organisation-code" />
+          <Field label="Organisation reporting code" hint={'Your organisation supplies this code — it is printed on your reporting materials. Codes look like "XXXX-XXXX-XXXX".'}>
+            <Input value={organisation} onChange={(event) => setOrganisation(event.target.value)} placeholder="XXXX-XXXX-XXXX" autoComplete="off" spellCheck={false} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); openOrganisation(); } }} />
           </Field>
           {organisationError && <Alert tone="danger" title="Organisation unavailable">{organisationError}</Alert>}
           <Button onClick={openOrganisation} loading={resolvingOrganisation}>Continue to organisation</Button>
+          <hr className="divider" />
+          <p className="muted" style={{ fontSize: '0.85rem', margin: '4px 0 12px' }}>
+            No organisation code? File a public-interest concern — no identity, no employer, no organisation required.
+          </p>
+          {publicError && <Alert tone="danger" title="Public interest reporting unavailable">{publicError}</Alert>}
+          <div className="row">
+            <Button variant="secondary" onClick={openPublicInterest} loading={publicLoading}>File a public-interest concern</Button>
+          </div>
         </Panel>
       )}
       {reportingContext && (
@@ -309,8 +341,8 @@ function ReportPageInner() {
 
       {step === 0 && (
         <div className="stack">
-          <p className="muted"><strong>{t('rpt_step_1_of_4')}</strong> {t('rpt_how_raise_concern')}</p>
-          {REPORT_MODES.filter((item) => reportingContext.allowed_modes.includes(item.value)).map((m) => (
+          <p className="muted"><strong>{t('rpt_step_1_of', { count: String(offeredModes.length) })}</strong> {t('rpt_how_raise_concern')}</p>
+          {offeredModes.map((m) => (
             <RadioCard
               key={m.value}
               value={m.value}
@@ -352,7 +384,14 @@ function ReportPageInner() {
           </div>
           <div className="grid">
             <Field label={t('rpt_approx_dates')} hint={t('rpt_approx_dates_hint')}>
-              <Input value={dates} onChange={(e) => setDates(e.target.value)} placeholder={t('rpt_dates_placeholder')} autoComplete="off" />
+              <div className="row" style={{ gap: 10 }}>
+                <Field label={t('rpt_dates_from')} className="grow">
+                  <Input type="date" value={dates.from} max={dates.to || undefined} onChange={(e) => setDates({ ...dates, from: e.target.value })} autoComplete="off" />
+                </Field>
+                <Field label={t('rpt_dates_to')} className="grow">
+                  <Input type="date" value={dates.to} min={dates.from || undefined} onChange={(e) => setDates({ ...dates, to: e.target.value })} autoComplete="off" />
+                </Field>
+              </div>
             </Field>
             <Field label={t('rpt_locations')}>
               <Input value={locations} onChange={(e) => setLocations(e.target.value)} placeholder={t('rpt_locations_placeholder')} autoComplete="off" />
@@ -509,7 +548,7 @@ function ReportPageInner() {
             jurisdiction_code: jurisdiction,
             taxonomy_codes: [category],
             immediate_risk: immediateRisk,
-            questionnaire: { dates, locations, witnesses: witnesses.split(',').map((w) => w.trim()).filter(Boolean), impacts, preservation_requests: preservation ? ['preserve_related_materials'] : [] },
+            questionnaire: { dates: [dates.from, dates.to].filter(Boolean), locations, witnesses: witnesses.split(',').map((w) => w.trim()).filter(Boolean), impacts, preservation_requests: preservation ? ['preserve_related_materials'] : [] },
             narrative_length: narrative.length,
           }, null, 2)} />
           <Panel title={(() => {
@@ -589,6 +628,10 @@ async function sealNarrative(text: string): Promise<{ sealed: string; key: strin
 function clientText(translate: (key: string) => string, key: string, fallback: string): string {
   const translated = translate(key);
   return translated === key ? fallback : translated;
+}
+
+function normalizeReportingCode(raw: string): string {
+  return raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
 function friendlyValue(value: string | boolean | undefined): string {

@@ -126,6 +126,20 @@ def _expire_if_needed(request: VaultAccessRequest, now: datetime) -> None:
         request.status = 'expired'
 
 
+async def _case_in_tenant(database: AsyncSession, tenant_id: UUID, case_id: UUID) -> bool:
+    """A staff caller may only reach cases that belong to its own tenant.
+
+    The identity vault is keyed by case id and stores no tenant alongside the
+    encrypted payload, so the pseudonymous Handle for a case (which carries the
+    owning tenant) is the binding source of truth: a case must resolve to the
+    caller's tenant before its identity may be requested or revealed.
+    """
+    handle = await database.scalar(
+        select(Handle.id).where(Handle.case_id == case_id, Handle.tenant_id == tenant_id)
+    )
+    return handle is not None
+
+
 @router.post('/handles', response_model=CreatedHandle)
 async def create_handle(body: CreateHandle, access: ReporterAccessDep, database: AsyncSession = Depends(session)) -> CreatedHandle:
     code = public_case_code()
@@ -189,6 +203,8 @@ async def create_access_request(
     _require_any_role(context, IDENTITY_REQUEST_ROLES)
     identity = await database.scalar(select(VaultIdentity.id).where(VaultIdentity.case_id == body.case_id))
     if identity is None:
+        raise HTTPException(404, 'Vault identity not found')
+    if not await _case_in_tenant(database, context.tenant_id, body.case_id):
         raise HTTPException(404, 'Vault identity not found')
 
     now = datetime.now(UTC)
@@ -321,6 +337,8 @@ async def reveal_identity(
     )
     if len(approved_subjects) < REQUIRED_APPROVALS:
         raise HTTPException(403, 'Two independent approvals are required before reveal')
+    if not await _case_in_tenant(database, context.tenant_id, request.case_id):
+        raise HTTPException(404, 'Vault identity not found')
 
     value = await database.scalar(select(VaultIdentity).where(VaultIdentity.case_id == request.case_id))
     if value is None:

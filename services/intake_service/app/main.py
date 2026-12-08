@@ -1,15 +1,19 @@
 from typing import Any
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from safelytold_common.generic import Create, Record, View, router
+from safelytold_common.auth import ContextDep
 from safelytold_common.db import OutboxEvent, session, set_tenant
 from safelytold_common.reporter_access import ReporterAccessDep
+from safelytold_common.reporter_auth import ReporterDep
 from safelytold_common.report_receipt import build_privacy_receipt
 from safelytold_common.service import create_app
 from safelytold_common.taxonomy import CATEGORY_PARENT, validate_concern_categories
 
-REPORTER_TYPES = frozenset({'employee', 'contractor', 'former_employee', 'supplier', 'customer', 'anonymous_witness', 'other'})
+REPORTER_TYPES = frozenset({'employee', 'contractor', 'former_employee', 'supplier', 'customer', 'anonymous_witness', 'member_of_public', 'other'})
 
 
 def _report_event_meta(payload: dict[str, Any]) -> dict[str, Any]:
@@ -26,6 +30,17 @@ def _report_event_meta(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 reporter_router = APIRouter(prefix='/v1/reports', tags=['reporter-intake'])
+
+
+@reporter_router.get('/staff/{case_id}', response_model=View)
+async def get_staff_report(case_id: UUID, context: ContextDep, database: AsyncSession = Depends(session)):
+    if not context.roles.intersection({'case_manager', 'investigator', 'reviewer', 'tenant_admin', 'tenant_owner', 'platform_super_admin'}):
+        raise HTTPException(403, 'Case-management role required')
+    await set_tenant(database, context.tenant_id)
+    row = await database.get(Record, case_id)
+    if row is None or row.tenant_id != context.tenant_id or row.kind != 'report':
+        raise HTTPException(404, 'Report not found')
+    return row
 
 
 @reporter_router.post('', response_model=View, status_code=201)
@@ -63,6 +78,22 @@ async def create_tenant_report(body: Create, access: ReporterAccessDep, database
     await database.commit()
     await database.refresh(value)
     return value
+
+
+@reporter_router.get('/{case_id}', response_model=View)
+async def get_my_report(case_id: UUID, reporter: ReporterDep, database: AsyncSession = Depends(session)):
+    """Return the reporter's own intake record, guarded by the reporter JWT.
+
+    The reporter token is bound to the case and tenant, so a reporter can only
+    ever read the report they filed — never another reporter's concern.
+    """
+    if reporter.case_id != case_id:
+        raise HTTPException(403, 'Forbidden')
+    await set_tenant(database, reporter.tenant_id)
+    row = await database.get(Record, case_id)
+    if row is None or row.tenant_id != reporter.tenant_id or row.kind != 'report':
+        raise HTTPException(404, 'Not found')
+    return row
 
 
 app = create_app(

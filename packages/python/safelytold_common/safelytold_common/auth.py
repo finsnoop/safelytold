@@ -38,6 +38,31 @@ def _roles(claims: dict[str, Any]) -> frozenset[str]:
     return frozenset([*(realm.get('roles') or []), *client_roles])
 
 
+def _resolve_tenant(claims: dict[str, Any], x_tenant_id: str | None, cfg: Settings) -> str:
+    """Resolve the tenant identity for an authenticated staff token.
+
+    The signed ``tenant_id`` claim is authoritative. A caller-supplied
+    ``X-Tenant-Id`` header can never select or override a tenant on its own:
+    when a claim exists the header (if present) must match it exactly, and
+    when the claim is absent a header is only honoured for a small set of
+    allow-listed platform administrators that legitimately act across
+    tenants. This removes the header-spoofing path that would otherwise let
+    any logged-in user read another tenant's data.
+    """
+    allowed = {e.strip().lower() for e in cfg.admin_superuser_emails.split(',') if e.strip()}
+    email = (claims.get('email') or '').strip().lower()
+    trusted_admin = bool(allowed) and email in allowed
+    claim_value = claims.get('tenant_id')
+    if claim_value is not None:
+        tenant_value = str(claim_value)
+        if x_tenant_id and str(x_tenant_id) != tenant_value:
+            raise HTTPException(403, 'Tenant header does not match token')
+        return tenant_value
+    if x_tenant_id and trusted_admin:
+        return str(x_tenant_id)
+    raise HTTPException(403, 'Tenant claim required')
+
+
 async def get_context(
     authorization: Annotated[str | None, Header()] = None,
     x_tenant_id: Annotated[str | None, Header()] = None,
@@ -63,9 +88,7 @@ async def get_context(
     token = authorization.split(' ', 1)[1]
     try:
         claims = await asyncio.to_thread(_claims, token, cfg)
-        tenant_value = claims.get('tenant_id') or x_tenant_id
-        if not tenant_value:
-            raise HTTPException(403, 'Tenant claim required')
+        tenant_value = _resolve_tenant(claims, x_tenant_id, cfg)
         purpose = x_purpose or claims.get('purpose')
         if not purpose:
             raise HTTPException(403, 'Purpose header required')
@@ -115,9 +138,7 @@ async def get_context_or_none(
     token = authorization.split(' ', 1)[1]
     try:
         claims = await asyncio.to_thread(_claims, token, cfg)
-        tenant_value = claims.get('tenant_id') or x_tenant_id
-        if not tenant_value:
-            raise HTTPException(403, 'Tenant claim required')
+        tenant_value = _resolve_tenant(claims, x_tenant_id, cfg)
         purpose = x_purpose or claims.get('purpose')
         if not purpose:
             raise HTTPException(403, 'Purpose header required')
@@ -155,6 +176,57 @@ def get_superuser(
         if not allowed or not context.email or context.email.strip().lower() not in allowed:
             raise HTTPException(403, 'Email is not authorized for platform administration')
     return context
+
+
+AI_REVIEWER_ROLES = frozenset({
+    'platform_super_admin', 'tenant_admin', 'tenant_owner', 'case_manager',
+})
+
+
+def get_ai_reviewer(
+    context: RequestContext = Depends(get_context),
+) -> RequestContext:
+    """Require a role that is authorised to review AI advisory drafts.
+
+    Any authenticated staff member with tenant-admin, tenant-owner,
+    case-manager or platform-super-admin privileges may approve or reject
+    AI output.  The approval is an advisory gate — the output is never
+    applied automatically.
+    """
+    if not (context.roles & AI_REVIEWER_ROLES):
+        raise HTTPException(403, 'AI review privileges required')
+    return context
+
+
+AIReviewerDep = Annotated[RequestContext, Depends(get_ai_reviewer)]
+
+
+# Canonical role sets, aligned with the staff-web navigation. Mirrored by the
+# per-service guards so the surface a role can see in the UI is exactly the
+# surface its token is permitted to call (no privileged API behind an
+# unprivileged button, and no privileged call hidden from a privileged nav).
+CASE_ACCESS_ROLES = frozenset({
+    'platform_super_admin', 'tenant_admin', 'tenant_owner',
+    'case_manager', 'triage_officer', 'investigator', 'reviewer', 'decision_maker',
+})
+MAILBOX_STAFF_ROLES = CASE_ACCESS_ROLES | {'support_coordinator'}
+EVIDENCE_ROLES = CASE_ACCESS_ROLES | {'evidence_manager'}
+PROTECTION_STAFF_ROLES = frozenset({
+    'case_manager', 'protection_officer', 'tenant_admin', 'tenant_owner', 'platform_super_admin',
+})
+IDENTITY_ADMIN_ROLES = frozenset({
+    'tenant_admin', 'tenant_owner', 'platform_super_admin', 'platform_security_admin',
+})
+LEDGER_AUDIT_ROLES = frozenset({'auditor', 'tenant_admin', 'tenant_owner', 'platform_super_admin'})
+ANALYTICS_STAFF_ROLES = frozenset({
+    'reporting_analyst', 'tenant_admin', 'tenant_owner', 'platform_super_admin',
+})
+
+
+def require_any_role(context: RequestContext, roles: frozenset[str]) -> None:
+    """Reject a call unless the caller holds at least one of ``roles``."""
+    if not (context.roles & roles):
+        raise HTTPException(403, 'Role is not permitted for this operation')
 
 
 SuperuserDep = Annotated[RequestContext, Depends(get_superuser)]

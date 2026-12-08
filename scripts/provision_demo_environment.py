@@ -252,13 +252,32 @@ class DemoApi:
             'case_id': cases[1]['id'], 'directory_entry_id': provider['id'], 'consent_receipt_id': consent['id'],
         })
 
-        periods = [date.today().replace(day=1), (date.today().replace(day=1) - timedelta(days=1)).replace(day=1)]
-        for period in periods:
-            for metric, value, dimensions in [
-                ('case.volume', 12, {'channel': 'web'}), ('case.volume', 7, {'channel': 'hotline'}),
-                ('case.volume', 2, {'channel': 'email'}), ('case.closed', 8, {'outcome': 'completed'}),
-            ]:
-                self.call('analytics', 'POST', '/v1/analytics/observations', {'metric': metric, 'period': period.isoformat(), 'dimensions': dimensions, 'value': value})
+        # Twelve weekly analytics periods so the dashboard charts trend, show
+        # period-over-period deltas and demonstrate spike detection. Week 7 is
+        # the deliberate campaign spike (publicity-driven hotline/email influx);
+        # week 8 carries the acknowledgement wave as triage catches that influx up.
+        weeks = 12
+        start = date.today() - timedelta(days=7 * (weeks - 1))
+        web =    [9, 11, 8, 10, 12, 9, 10, 13, 9, 11, 12, 10]
+        hotline =[6, 7, 5, 6, 8, 5, 7, 22, 6, 8, 7, 6]
+        email =  [5, 5, 6, 5, 5, 7, 6, 14, 5, 6, 5, 5]
+        ack =    [8, 9, 9, 8, 10, 9, 9, 12, 45, 9, 10, 9]
+        for week in range(weeks):
+            period = start + timedelta(days=7 * week)
+            if week == 7:
+                self.call('analytics', 'POST', '/v1/analytics/observations', {'metric': 'cases_reported', 'period': period.isoformat(), 'dimensions': {'mode': 'anonymous'}, 'value': 10})
+                self.call('analytics', 'POST', '/v1/analytics/observations', {'metric': 'cases_reported', 'period': period.isoformat(), 'dimensions': {'mode': 'confirmed'}, 'value': 39})
+            else:
+                self.call('analytics', 'POST', '/v1/analytics/observations', {'metric': 'cases_reported', 'period': period.isoformat(), 'dimensions': {'mode': 'anonymous'}, 'value': web[week]})
+                self.call('analytics', 'POST', '/v1/analytics/observations', {'metric': 'cases_reported', 'period': period.isoformat(), 'dimensions': {'mode': 'confirmed'}, 'value': hotline[week] + email[week]})
+            self.call('analytics', 'POST', '/v1/analytics/observations', {'metric': 'cases_acknowledged', 'period': period.isoformat(), 'dimensions': {'severity_band': 'medium', 'ack_band': 'within_2_days'}, 'value': ack[week] - 1})
+            self.call('analytics', 'POST', '/v1/analytics/observations', {'metric': 'cases_acknowledged', 'period': period.isoformat(), 'dimensions': {'severity_band': 'medium', 'ack_band': 'within_1_day'}, 'value': 1})
+            self.call('analytics', 'POST', '/v1/analytics/observations', {'metric': 'cases_closed', 'period': period.isoformat(), 'dimensions': {'outcome': 'substantiated', 'severity_band': 'medium', 'resolution_band': 'within_30_days'}, 'value': 4 + week % 3})
+            self.call('analytics', 'POST', '/v1/analytics/observations', {'metric': 'cases_closed', 'period': period.isoformat(), 'dimensions': {'outcome': 'substantiated', 'severity_band': 'high', 'resolution_band': 'within_7_days'}, 'value': 1 + week % 2})
+            self.call('analytics', 'POST', '/v1/analytics/observations', {'metric': 'cases_closed', 'period': period.isoformat(), 'dimensions': {'outcome': 'unsubstantiated', 'severity_band': 'low', 'resolution_band': 'within_90_days'}, 'value': 1 + week % 2})
+            self.call('analytics', 'POST', '/v1/analytics/observations', {'metric': 'case_transitions', 'period': period.isoformat(), 'dimensions': {'status': 'triage'}, 'value': 8 + week % 4})
+            self.call('analytics', 'POST', '/v1/analytics/observations', {'metric': 'retaliation_concerns', 'period': period.isoformat(), 'dimensions': {'risk_band': 'low'}, 'value': 5})
+            self.call('analytics', 'POST', '/v1/analytics/observations', {'metric': 'mailbox_messages', 'period': period.isoformat(), 'dimensions': {'sender': 'reporter'}, 'value': 11 + week % 5})
 
         alert = self.call('security', 'POST', '/v1/security/alerts', {
             'alert_type': 'repeated_access_denial', 'severity': 'high', 'resource_ref': 'synthetic:case-store',

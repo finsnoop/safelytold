@@ -17,7 +17,7 @@ class Referral(TenantMixin,Base):
 class EntryIn(BaseModel):jurisdiction_code:str=Field(min_length=2,max_length=12);category:str=Field(min_length=2,max_length=60);provider_name:str=Field(min_length=2,max_length=160);contact_route:str=Field(min_length=3,max_length=500);disclaimer:str=Field(min_length=3,max_length=500)
 class ReferralIn(BaseModel):case_id:UUID;directory_entry_id:UUID;consent_receipt_id:UUID
 def permit(c):
- if not c.roles.intersection({'case_manager','support_coordinator','platform_super_admin'}):raise HTTPException(403,'Support role required')
+  if not c.roles.intersection({'case_manager','support_coordinator','tenant_admin','tenant_owner','platform_super_admin'}):raise HTTPException(403,'Support role required')
 @router.post('/directory',status_code=201)
 async def add(body:EntryIn,c:ContextDep,db:AsyncSession=Depends(session)):
  permit(c);await set_tenant(db,c.tenant_id);row=Directory(tenant_id=c.tenant_id,status='verified',verified_at=datetime.now(UTC),**body.model_dump());db.add(row);await db.commit();await db.refresh(row);return row

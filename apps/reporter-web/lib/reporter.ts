@@ -43,6 +43,7 @@ export const REPORTER_TYPES = [
   { value: 'supplier', label: 'Supplier' },
   { value: 'customer', label: 'Customer' },
   { value: 'anonymous_witness', label: 'Anonymous witness' },
+  { value: 'member_of_public', label: 'Member of the public' },
   { value: 'other', label: 'Other relationship' },
 ] as const;
 
@@ -115,6 +116,9 @@ export const CASE_STATUS_LABELS: Record<string, { key: string; label: string }> 
   remediated: { key: 'cstatus_remediated', label: 'Remediation in progress' },
   closed: { key: 'cstatus_closed', label: 'Closed' },
   referred: { key: 'cstatus_referred', label: 'Referred to a specialist' },
+  open: { key: 'cstatus_open', label: 'Active — in case management' },
+  on_hold: { key: 'cstatus_on_hold', label: 'On hold — paused awaiting input' },
+  decision_pending: { key: 'cstatus_decision_pending', label: 'Decision pending final review' },
 };
 
 const STORAGE_KEY = 'wpc:reporter:case';

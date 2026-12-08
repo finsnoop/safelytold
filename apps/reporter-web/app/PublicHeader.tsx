@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Logo, ThemeToggle } from '@safelytold/ui/components';
+import { Icon, Logo, ThemeToggle } from '@safelytold/ui/components';
 import { useI18n } from '@safelytold/ui/context';
 import { useToast } from '@safelytold/ui/context';
 import { getSupportedLanguages, translateMessagesCached, type SupportedLanguage } from '@safelytold/ui/api';
@@ -109,7 +109,7 @@ export function PublicHeader() {
   return (
     <>
       <div className="bar-banner">
-        <strong>⚠</strong>
+        <Icon name="alert" size={15} />
         <Link href="/emergency" className="bar-banner-link">{t('emergency')}</Link>
         <span className="right">
           <label className="sr-only" htmlFor="locale">{t('ph_language')}</label>
@@ -154,7 +154,7 @@ export function PublicHeader() {
             aria-label={open ? t('ph_close_menu') : t('ph_open_menu')}
             onClick={() => setOpen((v) => !v)}
           >
-            <span aria-hidden>{open ? '×' : '☰'}</span>
+            <Icon name={open ? 'close' : 'menu'} size={20} />
           </button>
           <nav id="primary-nav" className={`nav-links${open ? ' nav-open' : ''}`} aria-label={t('ph_primary')}>
             {LINKS.map((link) => (

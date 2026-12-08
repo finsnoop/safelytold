@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
-from safelytold_common.auth import ContextDep
+from safelytold_common.auth import MAILBOX_STAFF_ROLES, ContextDep, require_any_role
 from safelytold_common.db import Base, OutboxEvent, session, set_tenant
 from safelytold_common.reporter_auth import ReporterDep
 from safelytold_common.service import create_app
@@ -132,22 +132,34 @@ def _view(row: MailboxMessage, body_text: str) -> MessageView:
     )
 
 
-async def _message_rows(database: AsyncSession, case_id: UUID, sender: str | None = None) -> list[MailboxMessage]:
-    query = (
-        select(MailboxMessage)
-        .where(MailboxMessage.case_id == case_id)
-        .order_by(MailboxMessage.created_at.asc(), MailboxMessage.id.asc())
-    )
+async def _message_rows(database: AsyncSession, case_id: UUID, tenant_id: UUID | None = None, sender: str | None = None) -> list[MailboxMessage]:
+    query = select(MailboxMessage).where(MailboxMessage.case_id == case_id)
+    if tenant_id is not None:
+        query = query.where(MailboxMessage.tenant_id == tenant_id)
+    query = query.order_by(MailboxMessage.created_at.asc(), MailboxMessage.id.asc())
     if sender is not None:
         query = query.where(MailboxMessage.sender == sender)
     return list(await database.scalars(query))
+
+
+async def _require_case_in_tenant(database: AsyncSession, tenant_id: UUID, case_id: UUID) -> None:
+    """Verify a staff caller may reach this case's mailbox.
+
+    Mailbox rows are keyed by case id; without an explicit tenant predicate a
+    caller could reach another tenant's thread by supplying that tenant's case
+    id directly. Every staff path must first prove the case belongs to the
+    caller's tenant.
+    """
+    rows = await _message_rows(database, case_id, tenant_id=tenant_id)
+    if not rows:
+        raise HTTPException(404, 'Thread not found')
 
 
 @router.get('/cases/{case_id}/messages', response_model=list[MessageView])
 async def list_my_messages(case_id: UUID, reporter: ReporterDep, database: AsyncSession = Depends(session)) -> list[MessageView]:
     if reporter.case_id != case_id:
         raise HTTPException(403, 'Forbidden')
-    rows = await _message_rows(database, case_id)
+    rows = await _message_rows(database, case_id, tenant_id=reporter.tenant_id)
     return [_view(r, decrypt_body(r.body_encrypted).decode('utf-8')) for r in rows]
 
 
@@ -271,8 +283,10 @@ async def update_safe_contact(
 async def list_staff_thread(
     case_id: UUID, context: ContextDep, database: AsyncSession = Depends(session)
 ) -> list[MessageView]:
+    require_any_role(context, MAILBOX_STAFF_ROLES)
     await set_tenant(database, context.tenant_id)
-    rows = await _message_rows(database, case_id)
+    await _require_case_in_tenant(database, context.tenant_id, case_id)
+    rows = await _message_rows(database, case_id, tenant_id=context.tenant_id)
     for row in rows:
         if row.sender == 'reporter' and row.read_at is None:
             row.read_at = datetime.now(UTC)
@@ -289,6 +303,7 @@ async def unread_reporter_count(case_id: UUID, context: ContextDep, database: As
         select(func.count())
         .select_from(MailboxMessage)
         .where(MailboxMessage.case_id == case_id)
+        .where(MailboxMessage.tenant_id == context.tenant_id)
         .where(MailboxMessage.sender == 'platform')
         .where(MailboxMessage.read_at.is_(None))
     )
@@ -299,7 +314,12 @@ async def unread_reporter_count(case_id: UUID, context: ContextDep, database: As
 async def staff_safe_contact(case_id: UUID, context: ContextDep, database: AsyncSession = Depends(session)) -> SafeContactUpdate:
     """Safe-contact snapshot for the notification nudge worker (no case content)."""
     await set_tenant(database, context.tenant_id)
-    pref = await database.get(SafeContactPreference, case_id)
+    pref = await database.scalar(
+        select(SafeContactPreference).where(
+            SafeContactPreference.case_id == case_id,
+            SafeContactPreference.tenant_id == context.tenant_id,
+        )
+    )
     if pref is None:
         return SafeContactUpdate()
     return SafeContactUpdate(
@@ -314,7 +334,9 @@ async def staff_safe_contact(case_id: UUID, context: ContextDep, database: Async
 async def staff_reply(
     case_id: UUID, body: MessageSend, context: ContextDep, database: AsyncSession = Depends(session)
 ) -> MessageView:
+    require_any_role(context, MAILBOX_STAFF_ROLES)
     await set_tenant(database, context.tenant_id)
+    await _require_case_in_tenant(database, context.tenant_id, case_id)
     row = MailboxMessage(
         case_id=case_id,
         tenant_id=context.tenant_id,
@@ -339,6 +361,7 @@ async def staff_reply(
 
 @router.get('/concerns', response_model=list[ConcernView])
 async def list_all_concerns(context: ContextDep, database: AsyncSession = Depends(session)) -> list[ConcernView]:
+    require_any_role(context, MAILBOX_STAFF_ROLES)
     await set_tenant(database, context.tenant_id)
     rows = list(
         await database.scalars(
@@ -356,11 +379,14 @@ async def list_all_concerns(context: ContextDep, database: AsyncSession = Depend
 
 @router.get('/threads/{case_id}/concerns', response_model=list[ConcernView])
 async def list_concerns(case_id: UUID, context: ContextDep, database: AsyncSession = Depends(session)) -> list[ConcernView]:
+    require_any_role(context, MAILBOX_STAFF_ROLES)
     await set_tenant(database, context.tenant_id)
+    await _require_case_in_tenant(database, context.tenant_id, case_id)
     rows = list(
         await database.scalars(
             select(RetaliationConcern)
             .where(RetaliationConcern.case_id == case_id)
+            .where(RetaliationConcern.tenant_id == context.tenant_id)
             .order_by(RetaliationConcern.created_at.desc())
         )
     )
@@ -372,11 +398,14 @@ async def list_concerns(case_id: UUID, context: ContextDep, database: AsyncSessi
 
 @router.get('/threads/{case_id}/challenges', response_model=list[ChallengeView])
 async def list_challenges(case_id: UUID, context: ContextDep, database: AsyncSession = Depends(session)) -> list[ChallengeView]:
+    require_any_role(context, MAILBOX_STAFF_ROLES)
     await set_tenant(database, context.tenant_id)
+    await _require_case_in_tenant(database, context.tenant_id, case_id)
     rows = list(
         await database.scalars(
             select(ConflictChallenge)
             .where(ConflictChallenge.case_id == case_id)
+            .where(ConflictChallenge.tenant_id == context.tenant_id)
             .order_by(ConflictChallenge.created_at.desc())
         )
     )

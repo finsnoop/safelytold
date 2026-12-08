@@ -1,20 +1,44 @@
+from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
+from time import monotonic
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import JSON, Boolean, String, UniqueConstraint, func, select
+from sqlalchemy import JSON, Boolean, String, UniqueConstraint, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 from uuid import UUID, uuid4
 
 from safelytold_common.auth import SuperuserDep
+from safelytold_common.config import settings
 from safelytold_common.db import Base, session
 from safelytold_common.reporter_access import create_reporter_access
 
 from .admin import Tenant
+from .reporting_code import normalize_reporting_code, reporting_code_hash
 
 router = APIRouter(prefix='/v1/reporting', tags=['public-reporting'])
+
+_RESOLVE_WINDOW_SECONDS = 60
+_resolve_hits: defaultdict[str, deque[float]] = defaultdict(deque)
+
+
+async def resolve_rate_limit(request: Request) -> None:
+    """Per-client-IP sliding-window throttle on the public resolve endpoint.
+
+    Organisation codes are unguessable secrets, but the endpoint still must not
+    be scrapeable: this keeps enumeration and probing attempts slow regardless.
+    """
+    limit = settings().reporting_resolve_rate_per_minute
+    key = f"{(request.client.host if request.client else 'unknown')}|/v1/reporting/resolve"
+    now = monotonic()
+    window = _resolve_hits[key]
+    while window and now - window[0] > _RESOLVE_WINDOW_SECONDS:
+        window.popleft()
+    if len(window) >= limit:
+        raise HTTPException(429, 'Too many attempts. Please try again shortly.')
+    window.append(now)
 
 
 class ReportingChannel(Base):
@@ -83,23 +107,49 @@ async def list_channels(tenant_id: UUID, _: SuperuserDep, database: AsyncSession
     return [_channel_view(value) for value in rows]
 
 
+PUBLIC_INTEREST_MODES = ['anonymous', 'confidential', 'identified']
+
+
+@router.post('/public-session')
+async def public_reporting_session(database: AsyncSession = Depends(session)) -> dict:
+    """Mint a reporting session for the privacy-safe general-public channel.
+
+    Public-interest concerns are bound to the seed SafelyTold Public Interest
+    tenant so no organisational code or identity is ever required. The server—not
+    the browser—binds the report to that tenant, exactly like the organisation
+    resolve flow.
+    """
+    tenant = await database.get(Tenant, UUID(settings().public_tenant_id))
+    if tenant is None or tenant.status != 'active':
+        raise HTTPException(404, 'Public interest reporting is not available')
+    expires_at = datetime.now(UTC) + timedelta(minutes=30)
+    token = create_reporter_access(
+        tenant_id=tenant.id, tenant_slug=tenant.slug, tenant_name=tenant.display_name,
+        channel='public_interest', modes=PUBLIC_INTEREST_MODES, eligibility_class='general_public',
+    )
+    return {
+        'organisation': {'slug': tenant.slug, 'display_name': tenant.display_name},
+        'channel': 'public_interest', 'channel_name': 'Public interest reporting',
+        'eligibility_class': 'general_public',
+        'allowed_modes': PUBLIC_INTEREST_MODES, 'reporting_session': token,
+        'expires_at': expires_at.isoformat(),
+    }
+
+
 class ReportingEntry(BaseModel):
     organisation: str = Field(min_length=2, max_length=64)
     channel: str = Field(default='open', pattern='^(open|workforce|contractor|supplier|former-employee|referral)$')
 
 
-@router.post('/resolve')
+@router.post('/resolve', dependencies=[Depends(resolve_rate_limit)])
 async def resolve_reporting_entry(body: ReportingEntry, database: AsyncSession = Depends(session)) -> dict:
-    slug = body.organisation.strip().lower()
-    tenant = await database.scalar(select(Tenant).where(Tenant.slug == slug))
-    if tenant is None:
-        # Organisation codes are printed and typed by people. Accept omission of
-        # display hyphens while continuing to bind the report to the canonical,
-        # server-owned tenant slug.
-        compact_slug = slug.replace('-', '')
-        tenant = await database.scalar(
-            select(Tenant).where(func.replace(Tenant.slug, '-', '') == compact_slug)
-        )
+    # The organisation is identified by its unguessable, printable reporting
+    # code — never by slug — so entry points cannot be enumerated from guessable
+    # names. Codes are distributed to reporters by the organisation itself.
+    code = normalize_reporting_code(body.organisation)
+    tenant = await database.scalar(
+        select(Tenant).where(Tenant.reporting_code_hash == reporting_code_hash(code))
+    )
     if tenant is None or tenant.status != 'active':
         raise HTTPException(404, 'Reporting organisation not found or not active')
     policy = await database.scalar(select(ReportingChannel).where(

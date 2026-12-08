@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import { Alert, Badge, Panel, Stat } from '@safelytold/ui/components';
 import { listRecords, type RecordView } from '@safelytold/ui/api';
 import { useEffect, useState } from 'react';
-import { useI18n } from '@safelytold/ui/context';
+import { useI18n, useSession } from '@safelytold/ui/context';
 import { TrustNav } from '../TrustNav';
 
 const MIN_COHORT = 5;
@@ -53,18 +53,19 @@ const TAXONOMY_LABELS: Record<string, string> = {
 
 export default function ReportsPage() {
   const { t } = useI18n();
+  const { session } = useSession();
   const [records, setRecords] = useState<RecordView[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
-    listRecords('intake', null)
+    listRecords('intake', session)
       .then((rs) => { if (alive) setRecords(rs); })
       .catch((err: unknown) => { if (alive) setError(err instanceof Error ? err.message : t('rep_load_error')); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, []);
+  }, [session]);
 
   const byTaxonomy = useMemo(() => {
     const counts = new Map<string, number>();

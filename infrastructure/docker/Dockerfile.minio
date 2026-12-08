@@ -1,0 +1,16 @@
+FROM golang:1.25-alpine AS client-build
+ENV CGO_ENABLED=0 GOBIN=/out
+RUN go install github.com/minio/mc@RELEASE.2025-07-21T05-28-08Z
+
+FROM golang:1.25-alpine AS server-build
+ENV CGO_ENABLED=0 GOBIN=/out
+RUN go install github.com/minio/minio@RELEASE.2025-07-23T15-54-02Z
+
+FROM alpine:3.23 AS client
+RUN apk add --no-cache ca-certificates
+COPY --from=client-build /out/mc /usr/local/bin/mc
+ENTRYPOINT ["mc"]
+
+FROM client AS server
+COPY --from=server-build /out/minio /usr/local/bin/minio
+ENTRYPOINT ["minio"]

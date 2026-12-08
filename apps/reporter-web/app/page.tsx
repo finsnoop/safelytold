@@ -1,20 +1,20 @@
 'use client';
 
 import Link from 'next/link';
-import { Badge, Button, Card, PageHeader } from '@safelytold/ui/components';
+import { Badge, Button, Card, Icon, PageHeader, type IconName } from '@safelytold/ui/components';
 import { useState } from 'react';
 import { WorldInsights } from './WorldInsights';
 import { REPORT_MODES } from '../lib/reporter';
 import { HomeNav } from './HomeNav';
 import { useI18n } from '@safelytold/ui/context';
 
-const FEATURES = [
-  { icon: '🛡', titleKey: 'home_feat_1_title', textKey: 'home_feat_1_text' },
-  { icon: '🔐', titleKey: 'home_feat_2_title', textKey: 'home_feat_2_text' },
-  { icon: '🧑‍⚖️', titleKey: 'home_feat_3_title', textKey: 'home_feat_3_text' },
-  { icon: '📦', titleKey: 'home_feat_4_title', textKey: 'home_feat_4_text' },
-  { icon: '🔁', titleKey: 'home_feat_5_title', textKey: 'home_feat_5_text' },
-  { icon: '👥', titleKey: 'home_feat_6_title', textKey: 'home_feat_6_text' },
+const FEATURES: { icon: IconName; titleKey: string; textKey: string }[] = [
+  { icon: 'shield', titleKey: 'home_feat_1_title', textKey: 'home_feat_1_text' },
+  { icon: 'lock', titleKey: 'home_feat_2_title', textKey: 'home_feat_2_text' },
+  { icon: 'scale', titleKey: 'home_feat_3_title', textKey: 'home_feat_3_text' },
+  { icon: 'package', titleKey: 'home_feat_4_title', textKey: 'home_feat_4_text' },
+  { icon: 'refresh', titleKey: 'home_feat_5_title', textKey: 'home_feat_5_text' },
+  { icon: 'users', titleKey: 'home_feat_6_title', textKey: 'home_feat_6_text' },
 ];
 
 const STEPS = [
@@ -64,7 +64,7 @@ export default function HomePage() {
           <div className="grid grid-3 section-grid">
             {REPORT_MODES.map((mode) => (
               <Card key={mode.value} className="feature">
-                <div className="feature-icon" aria-hidden>◆</div>
+                <div className="feature-icon" aria-hidden><Icon name="shield" size={26} /></div>
                 <h3>{t(mode.key)}</h3>
                 <Badge tone="accent">{t(mode.badgeKey)}</Badge>
                 <p>{t(mode.descKey)}</p>
@@ -94,7 +94,7 @@ export default function HomePage() {
           <div className="grid grid-3 section-grid">
             {FEATURES.map((f) => (
               <Card key={f.titleKey} className="feature">
-                <div className="feature-icon" aria-hidden>{f.icon}</div>
+                <div className="feature-icon" aria-hidden><Icon name={f.icon} size={26} /></div>
                 <h3>{t(f.titleKey)}</h3>
                 <p>{t(f.textKey)}</p>
               </Card>

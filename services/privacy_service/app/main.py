@@ -21,7 +21,7 @@ class DSRIn(BaseModel):request_type:str=Field(pattern='^(access|correction|delet
 class Decide(BaseModel):status:str=Field(pattern='^(fulfilled|partially_fulfilled|denied)$');decision_notes:str=Field(min_length=3,max_length=1000);restrictions:list[str]=Field(default_factory=list)
 class BreachIn(BaseModel):incident_id:UUID;jurisdictions:list[str]=Field(min_length=1);affected_data_classes:list[str]=Field(min_length=1)
 def permit(c):
- if not c.roles.intersection({'privacy_officer','platform_super_admin'}):raise HTTPException(403,'Privacy officer role required')
+  if not c.roles.intersection({'privacy_officer','tenant_admin','tenant_owner','platform_super_admin'}):raise HTTPException(403,'Privacy officer role required')
 async def own(db,model,id,tenant):
  row=await db.get(model,id)
  if row is None or row.tenant_id!=tenant:raise HTTPException(404,'Not found')

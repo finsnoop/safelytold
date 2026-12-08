@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import { Alert, Badge, Panel, Stat } from '@safelytold/ui/components';
-import { listRecords, type RecordView } from '@safelytold/ui/api';
+import { searchPublicCases, type PublicCaseSearchResult } from '@safelytold/ui/api';
 import { useEffect, useState } from 'react';
 
 const MIN_COHORT = 5;
@@ -20,13 +20,13 @@ const TAXONOMY_LABELS: Record<string, string> = {
 };
 
 export default function ReportsPage() {
-  const [records, setRecords] = useState<RecordView[]>([]);
+  const [records, setRecords] = useState<PublicCaseSearchResult[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
-    listRecords('intake', null)
+    searchPublicCases({ limit: 200 })
       .then((rs) => { if (alive) setRecords(rs); })
       .catch((err: unknown) => { if (alive) setError(err instanceof Error ? err.message : 'Could not load transparency data'); })
       .finally(() => { if (alive) setLoading(false); });
@@ -36,8 +36,7 @@ export default function ReportsPage() {
   const byTaxonomy = useMemo(() => {
     const counts = new Map<string, number>();
     for (const r of records) {
-      const codes = (r.payload as Record<string, unknown>).taxonomy_codes as string[] | undefined;
-      for (const code of codes ?? []) counts.set(code, (counts.get(code) ?? 0) + 1);
+      for (const code of r.taxonomy_codes ?? []) counts.set(code, (counts.get(code) ?? 0) + 1);
     }
     return [...counts.entries()].sort((a, b) => b[1] - a[1]);
   }, [records]);
@@ -45,8 +44,8 @@ export default function ReportsPage() {
   const byMode = useMemo(() => {
     const counts = new Map<string, number>();
     for (const r of records) {
-      const mode = (r.payload as Record<string, unknown>).mode as string | undefined;
-      counts.set(mode ?? 'unknown', (counts.get(mode ?? 'unknown') ?? 0) + 1);
+      const classification = r.classification ?? 'unclassified';
+      counts.set(classification, (counts.get(classification) ?? 0) + 1);
     }
     return [...counts.entries()].sort((a, b) => b[1] - a[1]);
   }, [records]);
@@ -92,7 +91,7 @@ export default function ReportsPage() {
             </Panel>
 
             <div className="stack">
-              <Panel title="Reporting mode">
+               <Panel title="Published classification">
                 {byMode.length === 0 ? (
                   <p className="muted">{loading ? 'Loading…' : 'No reports yet.'}</p>
                 ) : (

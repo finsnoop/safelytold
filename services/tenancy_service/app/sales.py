@@ -17,7 +17,7 @@ from .admin import Tenant
 
 router = APIRouter(prefix='/v1/sales', tags=['sales-and-subscriptions'])
 
-SALES_CONTACT = {'email': 'sales@datasqan.com', 'phone': '+27686159700'}
+SALES_CONTACT = {'email': 'sales@datasqan.com', 'routing_email': 'michael.kateregga@datasqan.com'}
 
 CORE_PRIVACY_CONTROLS = [
     'Anonymous reporting', 'Encrypted report transport and storage',

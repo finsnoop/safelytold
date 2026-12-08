@@ -184,6 +184,19 @@ p {
   gap: 16px;
 }
 
+/* Vertical rhythm: card-like blocks and the section containers take the same
+   comfortable gap the `.grid`/`.stack`/`.split` wrappers already use between
+   their own children, so stacked content never butts together. The wrapper
+   containers then remove the extra margin from their direct children since
+   their `gap` already provides spacing. */
+.card, .panel, .stat, .feature, .chat, .stat-card, .insight-card,
+.grid, .stack, .split {
+  margin-bottom: 16px;
+}
+.grid > *, .stack > *, .split > * {
+  margin-bottom: 0;
+}
+
 .row {
   display: flex;
   align-items: center;
@@ -233,6 +246,231 @@ p {
   border-radius: 999px;
   background: linear-gradient(90deg, var(--accent), var(--accent-strong));
   transition: width 0.4s ease;
+}
+
+.chart-wrap {
+  position: relative;
+}
+
+.chart {
+  display: block;
+  max-width: 100%;
+  overflow: visible;
+}
+
+.chart-grid-line {
+  stroke: var(--line);
+  stroke-dasharray: 3 4;
+  stroke-width: 1;
+}
+
+.chart-axis-label {
+  fill: var(--muted);
+  font-size: 10px;
+  font-family: var(--font-sans);
+}
+
+.chart-area {
+  fill: var(--accent-soft);
+}
+
+.chart-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.chart-point {
+  fill: var(--accent);
+  pointer-events: none;
+}
+
+.chart-point-spike {
+  fill: var(--danger);
+  stroke: var(--surface);
+  stroke-width: 1.5;
+}
+
+.chart-point-hover {
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.chart-hit {
+  fill: transparent;
+  cursor: pointer;
+}
+
+.chart-tooltip {
+  position: absolute;
+  z-index: 6;
+  pointer-events: none;
+  min-width: 150px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.chart-tooltip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--muted);
+}
+
+.chart-tooltip-label {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.chart-tooltip-spike {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--danger);
+}
+
+.chart-tooltip-value {
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.sparkline {
+  display: block;
+  color: var(--accent);
+}
+
+.sparkline-ok { color: var(--ok); }
+.sparkline-warn { color: var(--warn); }
+.sparkline-danger { color: var(--danger); }
+
+.sparkline-path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.sparkline-area {
+  fill: currentColor;
+  opacity: 0.10;
+}
+
+.delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 800;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.delta-up { color: var(--ok); }
+.delta-down { color: var(--danger); }
+.delta-flat { color: var(--muted); }
+
+.delta-label {
+  color: var(--muted);
+  font-weight: 600;
+  margin-left: 2px;
+}
+
+.breakdown-row {
+  min-width: 0;
+}
+
+.breakdown-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.breakdown-label {
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 0.9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.breakdown-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+/* Metric tile cards for the analytics dashboard */
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+}
+
+.metric-card {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 16px 18px;
+  cursor: pointer;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.metric-card:hover {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-md);
+}
+
+.metric-card-active {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-md);
+}
+
+.metric-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.metric-card-name {
+  font-weight: 800;
+  font-size: 0.92rem;
+}
+
+.metric-card-total {
+  font-size: 1.7rem;
+  font-weight: 800;
+  line-height: 1.15;
+  margin: 4px 0 2px;
+}
+
+.metric-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.metric-card-delta {
+  min-width: 0;
 }
 
 
@@ -647,10 +885,20 @@ p {
 }
 
 .stat-value {
+  display: block;
   font-size: 1.8rem;
   font-weight: 800;
   letter-spacing: -0.02em;
   line-height: 1.1;
+}
+
+.panel > .stat-value {
+  display: block !important;
+  margin-bottom: 4px;
+}
+
+.panel > .stat-value + .muted {
+  display: block;
 }
 
 .stat-label {
@@ -772,6 +1020,7 @@ p {
 }
 
 .checkbox-box {
+  position: relative;
   flex: none;
   width: 20px;
   height: 20px;
@@ -789,10 +1038,15 @@ p {
 }
 
 .checkbox input:checked + .checkbox-box::after {
-  content: '✓';
-  color: var(--accent-ink);
-  font-size: 13px;
-  font-weight: 800;
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 12px;
+  height: 12px;
+  background: var(--accent-ink);
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'><path d='M20 6 9 17l-5-5'/></svg>") center/contain no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'><path d='M20 6 9 17l-5-5'/></svg>") center/contain no-repeat;
 }
 
 .checkbox input:focus-visible + .checkbox-box {
@@ -1127,6 +1381,12 @@ p {
   margin-bottom: 8px;
 }
 
+.ui-icon {
+  display: inline-block;
+  vertical-align: middle;
+  flex: none;
+}
+
 .empty-title {
   font-size: 1rem;
   margin: 0 0 4px;
@@ -1389,6 +1649,7 @@ p {
 .feature-icon {
   font-size: 1.3rem;
   margin-bottom: 10px;
+  color: var(--accent);
 }
 
 .feature h3 {
