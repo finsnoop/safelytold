@@ -2145,3 +2145,18 @@ html {
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Case workbench, journal and private-release additions               */
+/* ------------------------------------------------------------------ */
+.tip-list { margin: 0; padding-left: 1.1rem; display: grid; gap: 6px; color: var(--muted); }
+.report-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.report-table th, .report-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.report-table th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--faint); font-weight: 600; }
+.report-table tbody tr:last-child td { border-bottom: 0; }
+.report-table td.mono { font-variant-numeric: tabular-nums; }
+@media print {
+  .staff-nav, .staff-top, .bar-banner, button, .btn { display: none !important; }
+  .staff-main { margin: 0 !important; padding: 0 !important; }
+  .card, .panel { break-inside: avoid; box-shadow: none !important; }
+}

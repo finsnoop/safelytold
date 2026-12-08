@@ -14,10 +14,17 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from safelytold_common.auth import ContextDep
 from safelytold_common.cases import CasePublication, CaseRecord, CaseTrackingRecord
-from safelytold_common.db import Base, OutboxEvent, TenantMixin, session, set_tenant
+from safelytold_common.db import Base, TenantMixin, session, set_tenant
 from safelytold_common.reporter_auth import ReporterDep
 from safelytold_common.service import create_app
 from safelytold_common.taxonomy import validate_concern_categories
+
+from safelytold_common.deadlines import evaluate_clocks
+
+from .access import case_meta, emit, owned, require_role
+from .governance import GovernanceError, check_closure, check_conflict_independence
+from .schema_upgrade import upgrade_case_schema
+from .workbench import RemediationAction, router as workbench_router
 
 router = APIRouter(prefix='/v1/cases', tags=['cases'])
 CASE_TRANSITIONS = {
@@ -65,6 +72,8 @@ class CaseCreate(BaseModel):
 class Transition(BaseModel):
     status: str
     reason: str = Field(min_length=3, max_length=500)
+    # Required when status is 'closed'; see governance.CLOSURE_OUTCOMES.
+    outcome: str | None = Field(default=None, max_length=40)
 
 
 class AllegationCreate(BaseModel):
@@ -90,6 +99,15 @@ class AssignmentCreate(BaseModel):
     conflict_check_id: UUID
 
 
+class ReporterClock(BaseModel):
+    """What the organisation owes the reporter, and by when. No staff detail."""
+    key: str
+    label: str
+    basis: str
+    due_at: datetime | None
+    state: str
+
+
 class TrackingCase(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
@@ -108,6 +126,7 @@ class TrackingCase(BaseModel):
 class ReporterTrackingResponse(BaseModel):
     case: TrackingCase
     records: list[dict[str, Any]]
+    clocks: list[ReporterClock] = Field(default_factory=list)
 
 
 class PublicationCreate(BaseModel):
@@ -159,40 +178,9 @@ class PublicCaseView(BaseModel):
     published_at: datetime | None
 
 
-def require_role(context, allowed: set[str]) -> None:
-    if not context.roles.intersection(allowed | {'platform_super_admin', 'tenant_admin', 'tenant_owner'}):
-        raise HTTPException(403, 'Insufficient case-management role')
-
-
 def ensure_transition(current: str, target: str) -> None:
     if target not in CASE_TRANSITIONS.get(current, set()):
         raise HTTPException(409, f'Invalid case transition: {current} -> {target}')
-
-
-async def owned(database: AsyncSession, model, record_id: UUID, tenant_id: UUID):
-    row = await database.get(model, record_id)
-    if row is None or row.tenant_id != tenant_id:
-        raise HTTPException(404, 'Not found')
-    return row
-
-
-def emit(database: AsyncSession, row: CaseRecord, event_type: str, **payload) -> None:
-    database.add(OutboxEvent(tenant_id=row.tenant_id, event_type=event_type,
-        subject=f'case/{row.id}', payload={'case_id': str(row.id), **payload}))
-
-
-def case_meta(row: CaseRecord) -> dict[str, str]:
-    """SLA-relevant, de-identified metadata carried on lifecycle events.
-
-    ``jurisdiction_code``/``severity_band`` are categorical dimensions and
-    ``created_at`` is system metadata, none of which can identify a reporter;
-    the producer uses them to bucket acknowledgement/resolution SLA bands.
-    """
-    return {
-        'jurisdiction_code': row.jurisdiction_code,
-        'severity_band': row.severity_band,
-        'created_at': row.created_at.isoformat(),
-    }
 
 
 @router.post('', status_code=201)
@@ -293,8 +281,12 @@ async def reporter_tracking(reporter: ReporterDep, database: AsyncSession = Depe
             .limit(200)
         )
     )
+    clocks = evaluate_clocks(case.jurisdiction_code, case.created_at, case.milestones(),
+                             closed_at=case.closed_at)
     return ReporterTrackingResponse(
         case=TrackingCase.model_validate(case),
+        clocks=[ReporterClock(**{k: c[k] for k in ('key', 'label', 'basis', 'due_at', 'state')})
+                for c in clocks if c['key'] != 'risk_review'],
         records=[
             {'id': row.id, 'tenant_id': row.tenant_id, 'kind': row.kind, 'status': row.status, 'payload': row.payload}
             for row in records
@@ -306,10 +298,23 @@ async def reporter_tracking(reporter: ReporterDep, database: AsyncSession = Depe
 async def transition(case_id: UUID, body: Transition, context: ContextDep, database: AsyncSession = Depends(session)):
     require_role(context, {'case_manager', 'decision_maker', 'tenant_admin', 'tenant_owner'})
     await set_tenant(database, context.tenant_id); row = await owned(database, CaseRecord, case_id, context.tenant_id)
-    ensure_transition(row.status, body.status); previous = row.status; row.status = body.status
-    if body.status == 'closed': row.closed_at = datetime.now(UTC)
+    ensure_transition(row.status, body.status)
+    if body.status == 'closed':
+        statuses = list(await database.scalars(select(RemediationAction.status).where(
+            RemediationAction.tenant_id == context.tenant_id, RemediationAction.case_id == case_id)))
+        try:
+            check_closure(body.outcome, statuses)
+        except GovernanceError as error:
+            raise HTTPException(error.status_code, str(error)) from error
+        row.outcome = body.outcome
+    previous = row.status; row.status = body.status
+    now = datetime.now(UTC)
+    if previous == 'unverified' and row.risk_reviewed_at is None:
+        row.risk_reviewed_at = now  # leaving the unverified inbox is the initial risk review
+    if body.status == 'closed': row.closed_at = now
     payload = {'previous_status': previous, 'status': row.status, 'reason': body.reason,
                'actor': context.subject_id, **case_meta(row)}
+    if row.outcome and body.status == 'closed': payload['outcome'] = row.outcome
     if row.closed_at: payload['closed_at'] = row.closed_at.isoformat()
     emit(database, row, 'case.status_changed.v1', **payload)
     await database.commit(); return row
@@ -330,6 +335,10 @@ async def conflict_check(case_id: UUID, body: ConflictCreate, context: ContextDe
     require_role(context, {'case_manager', 'reviewer'}); await set_tenant(database, context.tenant_id)
     await owned(database, CaseRecord, case_id, context.tenant_id)
     if body.decision == 'clear' and body.conflicts: raise HTTPException(422, 'A clear decision cannot contain conflicts')
+    try:
+        check_conflict_independence(body.candidate_subject_id, context.subject_id, body.decision)
+    except GovernanceError as error:
+        raise HTTPException(error.status_code, str(error)) from error
     row = ConflictRecord(tenant_id=context.tenant_id, case_id=case_id, reviewed_by=context.subject_id, **body.model_dump())
     database.add(row); await database.commit(); await database.refresh(row); return row
 
@@ -414,4 +423,5 @@ async def unpublish_case(case_id: UUID, context: ContextDep, database: AsyncSess
     return row
 
 
-app = create_app('Case Service', 'Tenant-isolated case triage, allegations, conflict checks, assignments and lifecycle.', [router])
+app = create_app('Case Service', 'Tenant-isolated case triage, allegations, conflict checks, assignments and lifecycle.', [workbench_router, router],
+                 on_ready=upgrade_case_schema)

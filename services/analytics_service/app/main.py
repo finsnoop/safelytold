@@ -13,6 +13,7 @@ from safelytold_common.service import create_app
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .dp_routes import ensure_dp_schema, router as dp_router
 from .stats import (
     METRIC_ORDER,
     METRICS,
@@ -169,4 +170,4 @@ async def management_report(start: date, end: date, context: ContextDep, databas
     return {'period_start': start, 'period_end': end, 'generated_at': datetime.now(UTC), 'privacy_threshold': privacy_threshold, 'metrics': {name: thresholded(values, privacy_threshold) for name, values in sorted(metrics.items())}, 'contains_narratives': False}
 
 
-app = create_app('Analytics Service', 'Cohort-thresholded de-identified trends, spikes and management reports.', [router])
+app = create_app('Analytics Service', 'Cohort-thresholded de-identified trends, spikes, management reports and differentially private board releases.', [router, dp_router], on_ready=ensure_dp_schema)

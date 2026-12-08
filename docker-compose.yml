@@ -152,14 +152,23 @@ services:
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin_dev_only}
-      KC_HOSTNAME_URL: ${KEYCLOAK_PUBLIC_URL:-http://keycloak:8080}
+      # Hostname v2 (Keycloak 25+) takes a full URL; the v1 hostname-url option is gone.
+      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:-http://keycloak:8080}
       KC_PROXY_HEADERS: ${KEYCLOAK_PROXY_HEADERS:-xforwarded}
+      KC_HEALTH_ENABLED: 'true'
     volumes:
     - ./infrastructure/keycloak/safelytold-realm.json:/opt/keycloak/data/import/safelytold-realm.json:ro
     - ./infrastructure/keycloak/themes/safelytold:/opt/keycloak/themes/safelytold:ro
     - keycloak_data:/opt/keycloak/data
     ports:
     - 8080:8080
+    healthcheck:
+      # The image ships no curl; probe the management port's readiness endpoint over bash /dev/tcp.
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 180s
   opa:
     image: openpolicyagent/opa:1.6.0-static
     command:

@@ -11,6 +11,7 @@
     "./api": "./api.ts",
     "./context": "./context.tsx",
     "./crypto": "./crypto.ts",
+    "./journal-vault": "./journal-vault.ts",
     "./hooks": "./hooks.ts"
   },
   "peerDependencies": {

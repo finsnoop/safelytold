@@ -21,6 +21,7 @@ import {
 import { createTenantReport, createTenantReporterHandle, resolvePublicReportingContext, resolveReportingContext, storeVaultIdentity, runAi, type AiRunResult, type ReportingContext } from '@safelytold/ui/api';
 import { useI18n, useToast } from '@safelytold/ui/context';
 import { encryptString, generateRandomKey, exportKeyBase64 } from '@safelytold/ui/crypto';
+import { deposit as depositToJournal, vaultExists } from '@safelytold/ui/journal-vault';
 import {
   IMPACT_CATEGORIES,
   JURISDICTIONS,
@@ -28,6 +29,8 @@ import {
   REPORTER_TYPES,
   TAXONOMY,
   TAXONOMY_GROUPS,
+  isOrganisationContext,
+  rememberWorkplaceContext,
   storeReporterCase,
 } from '../../lib/reporter';
 
@@ -61,6 +64,8 @@ function ReportPageInner() {
   const [contactInfo, setContactInfo] = useState('');
   const [narrative, setNarrative] = useState('');
   const [saveToJournal, setSaveToJournal] = useState(false);
+  const [journalReady, setJournalReady] = useState(false);
+  useEffect(() => { setJournalReady(vaultExists()); }, []);
   const [receipt, setReceipt] = useState<{
     caseId: string; code: string; secret: string;
     privacy: Record<string, string | boolean>;
@@ -89,7 +94,10 @@ function ReportPageInner() {
     if (!organisationSlug) return;
     setResolvingOrganisation(true);
     resolveReportingContext(organisationSlug)
-      .then(setReportingContext)
+      .then((context) => {
+        setReportingContext(context);
+        if (isOrganisationContext(context)) rememberWorkplaceContext();
+      })
       .catch((err) => setOrganisationError(err instanceof Error ? err.message : 'Organisation not found'))
       .finally(() => setResolvingOrganisation(false));
   }, [organisationSlug]);
@@ -215,10 +223,8 @@ function ReportPageInner() {
           // 409 already stored is harmless; other failures do not block the receipt.
         }
       }
-      localStorage.setItem(
-        `wpc:reporter:narrative:${caseId}`,
-        JSON.stringify({ sealed: encryptedRef.sealed, key: encryptedRef.key }),
-      );
+      // No local narrative copy: it would sit on this device next to its key.
+      // The case page reads the report from the server after code sign-in.
       storeReporterCase({ caseId, publicCode: handle.public_code });
       setReceipt({
         caseId, code: handle.public_code, secret: handle.recovery_secret,
@@ -234,13 +240,10 @@ function ReportPageInner() {
   }
 
   async function copyToJournal(text: string): Promise<boolean> {
+    // Sealed to the journal's public key: no passphrase needed to deposit,
+    // only to read. Returns false when no journal has been set up here.
     try {
-      const key = await generateRandomKey();
-      const sealed = await encryptString(key, text);
-      const journal = JSON.parse(localStorage.getItem('wpc:journal') ?? '[]') as { id: string; sealed: string; key: string; created_at: string }[];
-      journal.push({ id: crypto.randomUUID(), sealed, key: await exportKeyBase64(key), created_at: new Date().toISOString() });
-      localStorage.setItem('wpc:journal', JSON.stringify(journal));
-      return true;
+      return await depositToJournal({ title: t('rpt_journal_copy_title', { date: new Date().toLocaleDateString() }), body: text }, 'report');
     } catch {
       return false;
     }
@@ -322,11 +325,13 @@ function ReportPageInner() {
       {!reportingContext ? null : <>
       <Stepper steps={steps} current={step} />
 
-      <Alert tone="danger" title={t('rpt_device_alert_title')}>
-        <p>
-          {t('rpt_device_alert_body')}
-        </p>
-      </Alert>
+      {isOrganisationContext(reportingContext) && (
+        <Alert tone="warn" title={t('rpt_device_alert_title')}>
+          <p>
+            {t('rpt_device_alert_body')}
+          </p>
+        </Alert>
+      )}
       <details className="portal-disclosure report-wizard-tips">
         <summary>{t('rpt_safety_tips_title')}</summary>
         <p>{t('rpt_safety_tips_subtitle')}</p>
@@ -526,7 +531,8 @@ function ReportPageInner() {
             checked={saveToJournal}
             onChange={(e) => setSaveToJournal(e.target.checked)}
             label={t('rpt_save_journal_copy')}
-            hint={t('rpt_save_journal_hint')}
+            hint={journalReady ? t('rpt_save_journal_hint') : t('rpt_save_journal_setup_hint')}
+            disabled={!journalReady}
           />
 
           <div className="row between">

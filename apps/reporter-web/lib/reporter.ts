@@ -151,3 +151,26 @@ export function loadReporterCase(): ReporterCase | null {
 export function clearReporterCase(): void {
   localStorage.removeItem(STORAGE_KEY);
 }
+
+/* Workplace-device warning.
+ *
+ * The "company-managed device" warning only applies when the reporter is
+ * reporting to an onboarded organisation (resolved through its reporting
+ * code). Public-interest reporters, and visitors who have not chosen an
+ * organisation, are not told their device may be monitored by an employer.
+ * The flag lives in sessionStorage so it clears when the tab closes and
+ * leaves no lasting trace of the organisation on the device.
+ */
+const WORKPLACE_FLAG = 'wpc:workplace-context';
+
+export function isOrganisationContext(context: { channel: string } | null | undefined): boolean {
+  return Boolean(context) && context!.channel !== 'public_interest';
+}
+
+export function rememberWorkplaceContext(): void {
+  try { sessionStorage.setItem(WORKPLACE_FLAG, '1'); } catch { /* storage unavailable */ }
+}
+
+export function inWorkplaceContext(): boolean {
+  try { return sessionStorage.getItem(WORKPLACE_FLAG) === '1'; } catch { return false; }
+}

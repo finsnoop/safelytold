@@ -37,16 +37,34 @@ fail() { printf '\033[1;31m[deploy]\033[0m ERROR: %s\n' "$*" >&2; exit 1; }
 
 command_exists() { command -v "$1" >/dev/null 2>&1; }
 
+# Print the state and recent logs of a compose service, for failed health checks.
+diagnose() {
+  local service="$1"
+  [ -n "$service" ] || return 0
+  warn "docker compose ps ${service}:"
+  docker compose ps "$service" >&2 || true
+  warn "Last 60 log lines from ${service}:"
+  docker compose logs --no-color --tail=60 "$service" >&2 || true
+}
+
+# health_check URL NAME [TRIES] [COMPOSE_SERVICE]
+# Polls every 5s. With a compose service, stops early (and shows its logs) if
+# the container exits, instead of waiting out the whole window.
 health_check() {
-  local url="$1" name="$2" tries="${3:-40}"
+  local url="$1" name="$2" tries="${3:-40}" service="${4:-}"
   log "Waiting for ${name} to become healthy... ${url}"
   for _ in $(seq 1 "$tries"); do
     if curl -fsS -o /dev/null --max-time 5 "$url" 2>/dev/null; then
       ok "${name} is healthy"
       return 0
     fi
+    if [ -n "$service" ] && [ -z "$(docker compose ps --status running -q "$service" 2>/dev/null)" ]; then
+      diagnose "$service"
+      fail "${name} container is not running (see logs above)"
+    fi
     sleep 5
   done
+  diagnose "$service"
   fail "${name} did not become healthy in time (${url})"
 }
 
@@ -66,9 +84,13 @@ ok "Preflight complete"
 log "Building and starting the SafelyTold stack (this can take several minutes)"
 docker compose up -d --build
 
-health_check "http://localhost:${API_PORT}/health"         "api-gateway"
-health_check "http://localhost:${FRONTEND_PORT}/"          "frontend-proxy"
-health_check "http://localhost:${KEYCLOAK_PORT}/realms/safelytold/.well-known/openid-configuration" "keycloak"
+health_check "http://localhost:${API_PORT}/health"         "api-gateway" 40 api-gateway
+health_check "http://localhost:${FRONTEND_PORT}/"          "frontend-proxy" 40 frontend-proxy
+# Keycloak builds and imports the realm on first start; allow up to 8 minutes.
+health_check "http://localhost:${KEYCLOAK_PORT}/realms/safelytold/.well-known/openid-configuration" "keycloak" 96 keycloak
+# The realm import seeds no passwords; give users without one a temporary password from .env.
+env_value() { grep -E "^${1}=" .env | tail -n1 | cut -d= -f2- | sed -e 's/^["'"'"']//' -e 's/["'"'"']$//'; }
+KEYCLOAK_ADMIN_USERNAME="$(env_value KEYCLOAK_ADMIN_USERNAME)" KEYCLOAK_ADMIN_PASSWORD="$(env_value KEYCLOAK_ADMIN_PASSWORD)" KEYCLOAK_INITIAL_PASSWORD="$(env_value KEYCLOAK_INITIAL_PASSWORD)"   bash infrastructure/keycloak/set-initial-passwords.sh || warn "Could not set initial Keycloak passwords; set them in the admin console"
 ok "Stack is up"
 
 # --- Step 2: deploy CapRover proxy apps ------------------------------------

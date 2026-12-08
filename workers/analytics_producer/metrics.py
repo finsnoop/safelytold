@@ -98,6 +98,7 @@ def _status_changed(data: dict[str, Any], now: datetime | None = None) -> list[d
                 'cases_closed',
                 jurisdiction_code=data.get('jurisdiction_code'),
                 severity_band=data.get('severity_band'),
+                outcome=data.get('outcome'),
                 resolution_band=resolution_band(created, now),
             )
         )

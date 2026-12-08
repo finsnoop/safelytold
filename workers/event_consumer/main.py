@@ -1,7 +1,7 @@
 import asyncio
 import json
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from uuid import UUID, NAMESPACE_OID, uuid5
 
 import aio_pika
@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from safelytold_common.cases import CaseRecord, CaseTrackingRecord as Record
 from safelytold_common.config import settings
 from safelytold_common.db import session_factory, set_tenant
+from safelytold_common.deadlines import workflow_targets
 from safelytold_common.events import CloudEvent
 from sqlalchemy import select
 from temporalio.client import Client
@@ -142,6 +143,7 @@ async def handle_case_reported(event: CloudEvent) -> None:
     if case is None:
         return
     client = await temporal_client()
+    ack_due, resolution_due = workflow_targets(str(data.get('jurisdiction_code') or ''), datetime.now(UTC))
     try:
         await client.start_workflow(
             'CaseLifecycleWorkflow',
@@ -150,8 +152,8 @@ async def handle_case_reported(event: CloudEvent) -> None:
                 case_id=report_id,
                 severity=str(data.get('severity') or 'standard'),
                 jurisdiction=str(data.get('jurisdiction_code') or ''),
-                acknowledgement_due_at=datetime.now(UTC) + timedelta(days=7),
-                target_resolution_at=datetime.now(UTC) + timedelta(days=90),
+                acknowledgement_due_at=ack_due,
+                target_resolution_at=resolution_due,
                 protection_required=bool(data.get('protection_required')),
             ),
             id=f'case:{report_id}',

@@ -13,6 +13,8 @@ reporting:
 sla:
   acknowledgement_hours: 168
   initial_risk_review_hours: 24
+  feedback_days: 90
+  feedback_starts_from: acknowledgement
   retaliation_followup_days:
   - 7
   - 30

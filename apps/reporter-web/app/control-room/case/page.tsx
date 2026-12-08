@@ -4,15 +4,9 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { Alert, Badge, Button, DataTable, EmptyState, Field, Input, Kv, PageHeader, Panel, StatusPill } from '@safelytold/ui/components';
 import { getReporterReport, getReporterTracking, listMailboxMessages, reporterSession, type MailboxMessage, type RecordView, type ReporterTrackingView } from '@safelytold/ui/api';
-import { decryptString, importKeyBase64 } from '@safelytold/ui/crypto';
 import { useI18n, useToast } from '@safelytold/ui/context';
 import { formatDate } from '@safelytold/ui/hooks';
 import { CASE_STATUS_LABELS, loadReporterCase, storeReporterCase } from '../../../lib/reporter';
-
-interface LocalNarrative {
-  sealed: string;
-  key: string;
-}
 
 export default function CasePage() {
   const { t } = useI18n();
@@ -57,13 +51,10 @@ export default function CasePage() {
       setTracking(trackingView);
       setMessages(mailboxList ?? []);
 
-      const raw = localStorage.getItem(`wpc:reporter:narrative:${id}`);
-      if (raw) {
-        const local = JSON.parse(raw) as LocalNarrative;
-        setNarrative(await decryptString(await importKeyBase64(local.key), local.sealed));
-      } else {
-        setNarrative(null);
-      }
+      // Older versions kept a local narrative copy beside its key; remove it.
+      localStorage.removeItem(`wpc:reporter:narrative:${id}`);
+      const serverNarrative = (reportRecord?.payload as Record<string, unknown> | undefined)?.narrative;
+      setNarrative(typeof serverNarrative === 'string' && serverNarrative.trim() ? serverNarrative : null);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('cse_toast_load_failed'));
     } finally {
@@ -156,6 +147,28 @@ export default function CasePage() {
               ]}
             />
           </Panel>
+          {tracking?.clocks && tracking.clocks.length > 0 && (
+            <Panel title={t('cse_rights_title')} subtitle={t('cse_rights_subtitle')}>
+              <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+                {tracking.clocks.map((clock) => {
+                  const date = clock.due_at ? formatDate(clock.due_at) : '';
+                  const [tone, text] = clock.state === 'met' || clock.state === 'met_late'
+                    ? ['ok', t('cse_clock_done')] as const
+                    : clock.state === 'breached' ? ['danger', t('cse_clock_overdue', { date })] as const
+                    : clock.state === 'not_started' ? ['neutral', t('cse_clock_waiting')] as const
+                    : clock.state === 'closed_unmet' ? ['neutral', t('cse_clock_closed')] as const
+                    : ['info', t('cse_clock_due', { date })] as const;
+                  return (
+                    <li key={clock.key}>
+                      <strong>{t(`cse_clock_${clock.key}`)}</strong>
+                      {clock.basis === 'statutory' && <span className="muted" style={{ fontSize: 12 }}> · {t('cse_clock_statutory')}</span>}
+                      <div><Badge tone={tone}>{text}</Badge></div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </Panel>
+          )}
           <Panel title={t('cse_protection_title')}>
             {(report.payload as Record<string, unknown>).protection_required || (report.payload as Record<string, unknown>).immediate_risk ? (
               <div>

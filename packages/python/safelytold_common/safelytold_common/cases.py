@@ -41,6 +41,22 @@ class CaseRecord(TenantMixin, Base):
     workflow_id: Mapped[str] = mapped_column(String(80))
     policy_version_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Response milestones that satisfy the jurisdiction clocks in
+    # :mod:`safelytold_common.deadlines`. Each is written once and never moved.
+    risk_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_communicated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    feedback_provided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Recorded closure outcome (see CLOSURE_OUTCOMES); never a judgement of a person.
+    outcome: Mapped[str | None] = mapped_column(String(40))
+
+    def milestones(self) -> dict[str, datetime | None]:
+        return {
+            'risk_reviewed': self.risk_reviewed_at,
+            'acknowledged': self.acknowledged_at,
+            'decision_communicated': self.decision_communicated_at,
+            'feedback_provided': self.feedback_provided_at,
+        }
 
 
 class CasePublication(TenantMixin, Base):

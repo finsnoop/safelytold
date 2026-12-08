@@ -280,7 +280,27 @@ export function createRecord(
 export interface CaseView { id:string; tenant_id:string; public_reference:string; status:string; jurisdiction_code:string; severity_band:string; workflow_id:string; policy_version_id:string; created_at:string; updated_at:string }
 export const listCases=(session:Session,status?:string)=>apiFetch<CaseView[]>('case',`/v1/cases${status?`?status=${encodeURIComponent(status)}`:''}`,{session});
 export const getCase=(id:string,session:Session)=>apiFetch<CaseView>('case',`/v1/cases/${id}`,{session});
-export const transitionCase=(id:string,status:string,reason:string,session:Session)=>apiFetch<CaseView>('case',`/v1/cases/${id}/transitions`,{method:'POST',body:{status,reason},session});
+export const transitionCase=(id:string,status:string,reason:string,session:Session,outcome?:string)=>apiFetch<CaseView>('case',`/v1/cases/${id}/transitions`,{method:'POST',body:{status,reason,...(outcome?{outcome}:{})},session});
+
+/* Case workbench: jurisdiction clocks, milestones, remediation and links. */
+export type ClockState='met'|'met_late'|'breached'|'at_risk'|'running'|'closed_unmet'|'not_started';
+export type DeadlineState='breached'|'at_risk'|'running'|'met'|'closed';
+export type Milestone='risk_reviewed'|'acknowledged'|'decision_communicated'|'feedback_provided';
+export interface CaseClock { key:string; label:string; basis:'statutory'|'policy'; reference:string; hours:number; satisfied_by:Milestone; started_at:string|null; due_at:string|null; satisfied_at:string|null; state:ClockState; remaining_hours:number|null }
+export interface QueueEntry { id:string; public_reference:string; status:string; jurisdiction_code:string; severity_band:string; created_at:string; closed_at:string|null; outcome:string|null; regime:string; deadline_state:DeadlineState; next_due_at:string|null; priority:number; clocks:CaseClock[] }
+export interface CaseQueue { summary:Record<DeadlineState,number>; total:number; items:QueueEntry[] }
+export interface CaseClocksView extends QueueEntry { regime_name:string; milestones:Record<Milestone,string|null>; retaliation_followup_days:number[] }
+export interface RemediationView { id:string; case_id:string; status:'open'|'in_progress'|'done'|'verified'|'cancelled'; title:string; category:string; owner_ref:string; due_at:string; created_by:string; completed_by:string|null; completed_at:string|null; verified_by:string|null; verified_at:string|null; note:string|null; created_at:string; overdue:boolean }
+export interface CaseLinkView { id:string; relation:string; rationale:string; created_by:string; created_at:string; case_id:string|null; public_reference:string|null; status:string|null }
+export const getCaseQueue=(session:Session,filters:{state?:DeadlineState;severity?:string;jurisdiction?:string;status?:string;q?:string;include_closed?:boolean}={})=>{const qs=new URLSearchParams();for(const [k,v] of Object.entries(filters)){if(v!==undefined&&v!==''&&v!==false)qs.set(k,String(v));}const suffix=qs.size?`?${qs.toString()}`:'';return apiFetch<CaseQueue>('case',`/v1/cases/queue${suffix}`,{session});};
+export const getCaseClocks=(id:string,session:Session)=>apiFetch<CaseClocksView>('case',`/v1/cases/${id}/clocks`,{session});
+export const recordCaseMilestone=(id:string,milestone:Milestone,session:Session)=>apiFetch<CaseClocksView>('case',`/v1/cases/${id}/milestones`,{method:'POST',body:{milestone},session});
+export const listRemediation=(id:string,session:Session)=>apiFetch<RemediationView[]>('case',`/v1/cases/${id}/remediation`,{session});
+export const addRemediation=(id:string,body:{title:string;category:string;owner_ref:string;due_at:string},session:Session)=>apiFetch<RemediationView>('case',`/v1/cases/${id}/remediation`,{method:'POST',body,session});
+export const transitionRemediation=(id:string,actionId:string,status:'in_progress'|'done'|'verified'|'cancelled',session:Session,note?:string)=>apiFetch<RemediationView>('case',`/v1/cases/${id}/remediation/${actionId}/transitions`,{method:'POST',body:{status,note:note||null},session});
+export const listCaseLinks=(id:string,session:Session)=>apiFetch<CaseLinkView[]>('case',`/v1/cases/${id}/links`,{session});
+export const addCaseLink=(id:string,body:{linked_case_id:string;relation:'related'|'duplicate_of'|'parent_of';rationale:string},session:Session)=>apiFetch<{id:string;relation:string}>('case',`/v1/cases/${id}/links`,{method:'POST',body,session});
+export const removeCaseLink=(id:string,linkId:string,session:Session)=>apiFetch<void>('case',`/v1/cases/${id}/links/${linkId}`,{method:'DELETE',session});
 export const addAllegation=(id:string,taxonomy_code:string,session:Session)=>apiFetch('case',`/v1/cases/${id}/allegations`,{method:'POST',body:{taxonomy_code},session});
 export const createConflictCheck=(id:string,body:{candidate_subject_id:string;conflicts:string[];decision:'clear'|'conflicted'},session:Session)=>apiFetch<{id:string}>('case',`/v1/cases/${id}/conflict-checks`,{method:'POST',body,session});
 export const createCaseAssignment=(id:string,body:{subject_id:string;role:string;purpose:string;valid_until:string;conflict_check_id:string},session:Session)=>apiFetch('case',`/v1/cases/${id}/assignments`,{method:'POST',body,session});
@@ -331,6 +351,15 @@ export const listLedgerAnchors=(session:Session)=>apiFetch<any[]>('ledger','/v1/
 export const listEvidence=(session:Session,caseId?:string)=>apiFetch<any[]>('evidence',`/v1/evidence${caseId?`?case_id=${caseId}`:''}`,{session});
 export const getAnalyticsTrends=(metric:string,start:string,end:string,session:Session)=>apiFetch<any>('analytics',`/v1/analytics/trends?metric=${encodeURIComponent(metric)}&start=${start}&end=${end}`,{session});
 export const getManagementReport=(start:string,end:string,session:Session)=>apiFetch<any>('analytics',`/v1/analytics/management-report?start=${start}&end=${end}`,{session});
+
+/* Differentially private board releases (ε-budgeted). */
+export interface DpCell { category:string; value:number }
+export interface DpMetricRelease { metric:string; dimension:string; sensitivity:number; epsilon:number; noise_scale:number; cell_ci95:number; total_ci95:number; cells:DpCell[]; total:number }
+export interface DpReleaseView { id:string; quarter:string; period_start:string; period_end:string; epsilon_per_metric:number; cost:number; metrics:string[]; purpose:string; created_by:string; created_at:string; result:{ mechanism:string; confidence:number; metrics:Record<string,DpMetricRelease> } }
+export interface DpBudget { quarter:string; budget:number; spent:number; remaining:number; metrics:Record<string,{dimension:string;sensitivity:number}> }
+export const getDpBudget=(session:Session)=>apiFetch<DpBudget>('analytics','/v1/analytics/dp/budget',{session});
+export const listDpReleases=(session:Session)=>apiFetch<DpReleaseView[]>('analytics','/v1/analytics/dp/releases',{session});
+export const createDpRelease=(body:{start:string;end:string;epsilon:number;metrics:string[];purpose:string},session:Session)=>apiFetch<DpReleaseView>('analytics','/v1/analytics/dp/releases',{method:'POST',body,session});
 
 /* ------------------------------------------------------------------ */
 /* Analytics dashboard (metric catalogue + time-series with spikes)    */
@@ -582,6 +611,8 @@ export interface ReporterTrackingView {
     closed_at: string | null;
   };
   records: RecordView[];
+  /** What the organisation owes the reporter, and by when. */
+  clocks?: { key: string; label: string; basis: 'statutory' | 'policy'; due_at: string | null; state: string }[];
 }
 
 /** Case lifecycle progress visible to the reporter who owns it (reporter JWT). */

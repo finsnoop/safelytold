@@ -47,3 +47,18 @@ def test_production_builder_removes_users_and_local_origins() -> None:
 def test_demo_personas_never_receive_platform_super_admin() -> None:
     config = (ROOT / 'config' / 'demo-environment.yaml').read_text()
     assert 'platform_super_admin' not in config
+
+
+def test_dev_realm_seeds_no_passwords() -> None:
+    """A seeded password is public, and one that misses the realm password policy
+    aborts the realm import so Keycloak never starts (deploy health check fails).
+    Initial passwords are set after start-up by set-initial-passwords.sh."""
+    for user in realm().get('users', []):
+        assert not user.get('credentials'), user['username']
+        assert 'UPDATE_PASSWORD' in user.get('requiredActions', []), user['username']
+
+
+def test_compose_uses_keycloak_hostname_v2() -> None:
+    compose = (ROOT / 'docker-compose.yml').read_text()
+    assert 'KC_HOSTNAME_URL' not in compose
+    assert 'KC_HOSTNAME:' in compose

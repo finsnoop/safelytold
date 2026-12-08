@@ -276,13 +276,7 @@
     "attributes": {
       "tenant_id": "00000000-0000-0000-0000-000000000001"
     },
-    "credentials": [
-      {
-        "type": "password",
-        "value": "change-me-local-only",
-        "temporary": true
-      }
-    ],
+    "requiredActions": ["UPDATE_PASSWORD"],
     "realmRoles": [
       "tenant_owner"
     ]
@@ -298,14 +292,8 @@
       "tenant_id": "00000000-0000-0000-0000-000000000001"
     },
     "requiredActions": [
+      "UPDATE_PASSWORD",
       "CONFIGURE_TOTP"
-    ],
-    "credentials": [
-      {
-        "type": "password",
-        "value": "superuser-set-your-own-password",
-        "temporary": true
-      }
     ],
     "realmRoles": [
       "platform_super_admin"
