@@ -21,7 +21,6 @@ export function HomeNav({ sections, active, onSelect }: HomeNavProps) {
         <button
           key={section.id}
           type="button"
-          aria-pressed={active === section.id}
           className={`trust-nav-link${active === section.id ? ' trust-nav-link-active' : ''}`}
           onClick={() => onSelect(section.id)}
         >

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Badge, Card, PageHeader } from '@safelytold/ui/components';
+import { Badge, Button, Card, PageHeader } from '@safelytold/ui/components';
 import { useState } from 'react';
 import { WorldInsights } from './WorldInsights';
 import { REPORT_MODES } from '../lib/reporter';
@@ -9,12 +9,12 @@ import { HomeNav } from './HomeNav';
 import { useI18n } from '@safelytold/ui/context';
 
 const FEATURES = [
-  { titleKey: 'home_feat_1_title', textKey: 'home_feat_1_text' },
-  { titleKey: 'home_feat_2_title', textKey: 'home_feat_2_text' },
-  { titleKey: 'home_feat_3_title', textKey: 'home_feat_3_text' },
-  { titleKey: 'home_feat_4_title', textKey: 'home_feat_4_text' },
-  { titleKey: 'home_feat_5_title', textKey: 'home_feat_5_text' },
-  { titleKey: 'home_feat_6_title', textKey: 'home_feat_6_text' },
+  { icon: '🛡', titleKey: 'home_feat_1_title', textKey: 'home_feat_1_text' },
+  { icon: '🔐', titleKey: 'home_feat_2_title', textKey: 'home_feat_2_text' },
+  { icon: '🧑‍⚖️', titleKey: 'home_feat_3_title', textKey: 'home_feat_3_text' },
+  { icon: '📦', titleKey: 'home_feat_4_title', textKey: 'home_feat_4_text' },
+  { icon: '🔁', titleKey: 'home_feat_5_title', textKey: 'home_feat_5_text' },
+  { icon: '👥', titleKey: 'home_feat_6_title', textKey: 'home_feat_6_text' },
 ];
 
 const STEPS = [
@@ -35,23 +35,20 @@ export default function HomePage() {
   const { t } = useI18n();
   const [activeSection, setActiveSection] = useState(SECTIONS[0].id);
   return (
-    <main className="shell reporter-home">
-      <section className="hero home-hero">
-        <div>
-          <h1 className="hero-title">{t('home_title')}</h1>
-          <p className="hero-sub">{t('home_sub')}</p>
+    <main className="shell">
+      <section className="hero">
+        <p className="eyebrow">{t('home_eyebrow')}</p>
+        <h1 className="hero-title">{t('home_title')}</h1>
+        <p className="hero-sub">{t('home_sub')}</p>
+        <div className="hero-actions">
+          <Link href="/report"><Button size="lg">{t('nav_report')}</Button></Link>
+          <Link href="/control-room/mailbox"><Button variant="secondary" size="lg">{t('home_open_mailbox')}</Button></Link>
         </div>
-        <div className="home-hero-aside">
-          <div className="home-hero-actions">
-            <Link href="/report" className="btn btn-primary btn-lg">{t('nav_report')}</Link>
-            <Link href="/control-room/mailbox" className="btn btn-secondary btn-lg">{t('home_open_mailbox')}</Link>
-          </div>
-          <ul className="home-commitments">
-            <li>{t('home_badge_minimisation')}</li>
-            <li>{t('home_badge_purpose')}</li>
-            <li>{t('home_badge_human')}</li>
-            <li>{t('home_badge_audit')}</li>
-          </ul>
+        <div className="trust-strip">
+          <Badge tone="ok">{t('home_badge_minimisation')}</Badge>
+          <Badge tone="info">{t('home_badge_purpose')}</Badge>
+          <Badge tone="violet">{t('home_badge_human')}</Badge>
+          <Badge tone="accent">{t('home_badge_audit')}</Badge>
         </div>
       </section>
 
@@ -60,7 +57,6 @@ export default function HomePage() {
       {activeSection === 'ways' && (
         <section id="ways" className="section-panel">
           <PageHeader
-            heading="h2"
             eyebrow={t('home_ways_eyebrow')}
             title={t('home_ways_title')}
             subtitle={t('home_ways_sub')}
@@ -68,7 +64,7 @@ export default function HomePage() {
           <div className="grid grid-3 section-grid">
             {REPORT_MODES.map((mode) => (
               <Card key={mode.value} className="feature">
-
+                <div className="feature-icon" aria-hidden>◆</div>
                 <h3>{t(mode.key)}</h3>
                 <Badge tone="accent">{t(mode.badgeKey)}</Badge>
                 <p>{t(mode.descKey)}</p>
@@ -80,7 +76,7 @@ export default function HomePage() {
 
       {activeSection === 'process' && (
         <section id="process" className="section-panel">
-          <PageHeader heading="h2" eyebrow={t('home_process_eyebrow')} title={t('home_process_title')} />
+          <PageHeader eyebrow={t('home_process_eyebrow')} title={t('home_process_title')} />
           <div className="grid grid-3 section-grid">
             {STEPS.map(([titleKey, textKey]) => (
               <Card key={titleKey} className="feature">
@@ -94,11 +90,11 @@ export default function HomePage() {
 
       {activeSection === 'boundaries' && (
         <section id="boundaries" className="section-panel">
-          <PageHeader heading="h2" eyebrow={t('home_bound_eyebrow')} title={t('home_bound_title')} />
+          <PageHeader eyebrow={t('home_bound_eyebrow')} title={t('home_bound_title')} />
           <div className="grid grid-3 section-grid">
             {FEATURES.map((f) => (
               <Card key={f.titleKey} className="feature">
-
+                <div className="feature-icon" aria-hidden>{f.icon}</div>
                 <h3>{t(f.titleKey)}</h3>
                 <p>{t(f.textKey)}</p>
               </Card>

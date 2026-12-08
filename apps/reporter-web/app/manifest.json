@@ -3,7 +3,7 @@
   "short_name": "Safe Report",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#ffffff",
+  "background_color": "#f5f8f8",
+  "theme_color": "#235b54",
   "description": "Privacy-preserving integrity reporting and protected case management."
 }

@@ -5,7 +5,6 @@
   "type": "module",
   "exports": {
     "./styles.css": "./styles.css",
-    "./brand": "./brand.ts",
     "./components": "./components.tsx",
     "./api": "./api.ts",
     "./context": "./context.tsx",

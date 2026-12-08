@@ -3,16 +3,16 @@ import { Badge, Panel } from '@safelytold/ui/components';
 
 export default function Trust() {
   return (
-    <main className="shell trust-home">
+    <main className="shell">
       <div className="hero">
-        <h1 className="hero-title">Trust must be inspectable.</h1>
-        <p className="hero-sub">
+        <h1>Trust must be inspectable.</h1>
+        <p>
           The platform is designed to support fair process — not label people, predict guilt or automate employment
           decisions. Every claim below is backed by verifiable technical controls.
         </p>
       </div>
 
-      <div className="grid trust-principles">
+      <div className="grid">
         <Panel title="Full integrity lifecycle">
           <Badge>Beyond a hotline</Badge>
           <p>Prevention, four reporting modes, triage, fair case management, reporter protection, resolution and board-level organisational learning.</p>
@@ -35,7 +35,7 @@ export default function Trust() {
         </Panel>
       </div>
 
-      <div className="grid trust-resources">
+      <div className="split">
         <Panel title="What we publish">
           <ul>
             <li>Thresholded aggregate reporting rates and process timeliness.</li>
