@@ -11,7 +11,7 @@ import { LoginScreen } from './LoginScreen';
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { session, setSession } = useSession();
+  const { session, hydrated, setSession } = useSession();
   const refreshing = useRef(false);
 
   useEffect(() => {
@@ -36,9 +36,12 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const isAuthRoute = pathname === '/login' || pathname === '/auth/callback';
   const authed = isSessionValid(session);
   useEffect(() => {
-    if (!isAuthRoute && !authed) router.replace('/login');
-  }, [authed, isAuthRoute, router]);
+    if (hydrated && !isAuthRoute && !authed) router.replace('/login');
+  }, [hydrated, authed, isAuthRoute, router]);
   if (isAuthRoute) return <>{children}</>;
+  // Until the stored session is read, show a neutral splash: rendering the
+  // login screen here would flash it at signed-in users and mismatch hydration.
+  if (!hydrated) return <div className="auth-screen" aria-busy="true"><span className="auth-splash" aria-label="Loading" /></div>;
   if (!authed) return <LoginScreen />;
   return <StaffShell>{children}</StaffShell>;
 }

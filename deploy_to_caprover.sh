@@ -12,7 +12,10 @@
 #
 # This server is the same CapRover host as CryptoSqan (aidoc-server).
 # Override anything via environment variables, e.g.:
-#   BACKEND_HOST=1.2.3.4 CAPROVER_PASSWORD='...' ./deploy_to_caprover.sh
+#   BACKEND_HOST=1.2.3.4 ./deploy_to_caprover.sh
+#
+# The CapRover password is prompted for (hidden) when CAPROVER_PASSWORD is not
+# already set, and is cleared from the environment when the script exits.
 
 set -euo pipefail
 
@@ -30,7 +33,7 @@ FRONTEND_PORT=8100
 API_PORT=8101
 KEYCLOAK_PORT=8080
 
-log()  { printf '\033[1;34m[deploy]\033[0m %s\n' "$*"; }
+log()  { printf '\n' "$*"; }
 ok()   { printf '\033[1;32m[deploy]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[deploy]\033[0m %s\n' "$*"; }
 fail() { printf '\033[1;31m[deploy]\033[0m ERROR: %s\n' "$*" >&2; exit 1; }
@@ -76,7 +79,13 @@ command_exists caprover    || fail "caprover CLI not installed - install it and 
 if ! docker compose version >/dev/null 2>&1; then
   fail "docker compose (v2) is not available"
 fi
-[ -n "$CAPROVER_PASSWORD" ] || fail "Set CAPROVER_PASSWORD in the environment before deploying"
+if [ -z "$CAPROVER_PASSWORD" ]; then
+  [ -t 0 ] || fail "CAPROVER_PASSWORD is not set and there is no terminal to prompt on"
+  read -rsp 'CapRover password: ' CAPROVER_PASSWORD
+  echo
+fi
+[ -n "$CAPROVER_PASSWORD" ] || fail "A CapRover password is required to deploy"
+trap 'unset CAPROVER_PASSWORD' EXIT
 [ -f .env ] || fail "No .env found - copy .env.example to .env and set your real secrets first"
 ok "Preflight complete"
 

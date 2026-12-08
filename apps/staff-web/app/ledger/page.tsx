@@ -13,7 +13,7 @@ const ANCHOR_KINDS = ['audit_batch', 'evidence_manifest', 'disclosure_package', 
 export default function LedgerPage() {
   const { session } = useSession();
   const { push } = useToast();
-  const [anchors,setAnchors]=useState<any[]>([]);const [loading,setLoading]=useState(true);async function refresh(){setLoading(true);try{setAnchors(await listLedgerAnchors(session))}finally{setLoading(false)}}useEffect(()=>{void refresh()},[session.accessToken]);
+  const [anchors,setAnchors]=useState<any[]>([]);const [loading,setLoading]=useState(true);const [loadError,setLoadError]=useState('');async function refresh(){setLoading(true);setLoadError('');try{setAnchors(await listLedgerAnchors(session))}catch(error){setLoadError(error instanceof Error?error.message:'Service unavailable')}finally{setLoading(false)}}useEffect(()=>{void refresh()},[session.accessToken]);
 
   const [kind, setKind] = useState<typeof ANCHOR_KINDS[number]>('audit_batch');
   const [leafCount, setLeafCount] = useState('3');
@@ -81,6 +81,7 @@ export default function LedgerPage() {
         title="Cryptographic anchoring"
         subtitle="Batches of evidence manifests, audit records and policy versions are anchored to an append-only merkle ledger."
       />
+      {loadError && <Alert tone="danger" title="Could not load the integrity ledger">{loadError}</Alert>}
 
       <div className="split">
         <Panel title="Anchor a batch">

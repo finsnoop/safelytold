@@ -15,6 +15,7 @@ export function ControlNav() {
   const pathname = usePathname();
   const { t } = useI18n();
   return (
+    <div className="subnav-shell">
     <nav className="trust-nav" aria-label={t('cnav_aria')}>
       {SECTIONS.map((s) => (
         <Link
@@ -26,5 +27,6 @@ export function ControlNav() {
         </Link>
       ))}
     </nav>
+    </div>
   );
 }

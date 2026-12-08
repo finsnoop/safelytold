@@ -7,17 +7,29 @@
 }
 
 .trust-principles {
-  border-block-start: 1px solid var(--line-strong);
-  padding-block: 24px;
+  padding-block: 8px 24px;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-  gap: 24px;
+  gap: 18px;
 }
 
 .trust-principles .panel {
-  border: 0;
-  border-inline-start: 2px solid var(--line);
-  border-radius: 0;
-  padding: 6px 0 6px 16px;
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.25s var(--ease), box-shadow 0.25s var(--ease);
+}
+
+.trust-principles .panel::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--brand-gradient);
+  opacity: 0.8;
+}
+
+.trust-principles .panel:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
 }
 
 .trust-principles .panel p {

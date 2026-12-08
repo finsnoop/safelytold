@@ -1,15 +1,20 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Badge, Panel } from '@safelytold/ui/components';
+import { Alert, Badge, Panel } from '@safelytold/ui/components';
 import { getAiGovernance, type AiGovernance } from '@safelytold/ui/api';
 
 export default function AiPage() {
   const [governance, setGovernance] = useState<AiGovernance | null>(null);
+  const [state, setState] = useState<'loading' | 'ready' | 'unavailable'>('loading');
 
   useEffect(() => {
-    getAiGovernance().then(setGovernance).catch(() => setGovernance(null));
+    getAiGovernance()
+      .then((value) => { setGovernance(value); setState('ready'); })
+      .catch(() => setState('unavailable'));
   }, []);
+
+  const yesNo = (value: boolean | undefined) => (value ? 'Yes' : 'No');
 
   const capabilities = governance?.capabilities ?? [];
   const prohibited = governance?.prohibited_purposes ?? [];
@@ -21,10 +26,16 @@ export default function AiPage() {
         <p>Models draft, humans decide. Here are the boundaries in force, published live from the AI governance service.</p>
       </div>
 
+      {state === 'unavailable' && (
+        <Alert tone="warn" title="Live settings are temporarily unavailable">
+          The governance service could not be reached, so the live list is not shown. The boundaries below always apply.
+        </Alert>
+      )}
+
       <div className="split">
         <Panel title="What AI may do">
           {capabilities.length === 0 ? (
-            <p className="muted">Loading capabilities…</p>
+            <p className="muted">{state === 'loading' ? 'Loading capabilities…' : 'Not available right now.'}</p>
           ) : (
             <ul>
               {capabilities.map((c) => (
@@ -35,14 +46,16 @@ export default function AiPage() {
               ))}
             </ul>
           )}
-          <p className="muted" style={{ marginTop: 8 }}>
-            Raw evidence allowed: <strong>{String(governance?.raw_evidence_allowed)}</strong> · Human approval default:{' '}
-            <strong>{String(governance?.human_approval_default)}</strong>
-          </p>
+          {state === 'ready' && governance && (
+            <p className="muted" style={{ marginTop: 8 }}>
+              Raw evidence allowed: <strong>{yesNo(governance.raw_evidence_allowed)}</strong> · Human approval required by default:{' '}
+              <strong>{yesNo(governance.human_approval_default)}</strong>
+            </p>
+          )}
         </Panel>
         <Panel title="What AI never does">
           {prohibited.length === 0 ? (
-            <p className="muted">Loading prohibited purposes…</p>
+            <p className="muted">{state === 'loading' ? 'Loading prohibited purposes…' : 'Not available right now.'}</p>
           ) : (
             <ul>
               {prohibited.map((p) => (

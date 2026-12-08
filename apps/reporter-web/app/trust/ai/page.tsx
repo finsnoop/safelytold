@@ -39,10 +39,12 @@ export default function AiPage() {
               ))}
             </ul>
           )}
-          <p className="muted" style={{ marginTop: 8 }}>
-            {t('ai_raw_evidence_label')}<strong>{String(governance?.raw_evidence_allowed)}</strong>{t('ai_human_approval_label')}{' '}
-            <strong>{String(governance?.human_approval_default)}</strong>
-          </p>
+          {governance && (
+            <p className="muted" style={{ marginTop: 8 }}>
+              {t('ai_raw_evidence_label')}<strong>{governance.raw_evidence_allowed ? t('ai_yes') : t('ai_no')}</strong>{t('ai_human_approval_label')}{' '}
+              <strong>{governance.human_approval_default ? t('ai_yes') : t('ai_no')}</strong>
+            </p>
+          )}
         </Panel>
         <Panel title={t('ai_never_title')}>
           {prohibited.length === 0 ? (

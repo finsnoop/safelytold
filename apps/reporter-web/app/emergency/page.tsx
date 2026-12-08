@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Button, PageHeader, Panel, Select } from '@safelytold/ui/components';
+import { Alert, Button, Icon, PageHeader, Panel, Select, type IconName } from '@safelytold/ui/components';
 import { useI18n } from '@safelytold/ui/context';
 import { COUNTRIES } from '../../lib/country-names';
 import type { DetectedLocation, EmergencyResult } from '../../lib/emergency';
@@ -58,10 +58,36 @@ function NumberRow({ label, numbers, tone }: { label: string; numbers: string[];
       <span className="emergency-service-label">{label}</span>
       {numbers.length > 0 ? (
         <span className={`emergency-number${tone ? ` emergency-number-${tone}` : ''}`}>
-          {numbers.join(' · ')}
+          {numbers.map((number, index) => (
+            <span key={number}>{index > 0 && ' · '}<a href={telHref(number)}>{number}</a></span>
+          ))}
         </span>
       ) : (
         <span className="muted">{t('emg_not_listed_for_location')}</span>
+      )}
+    </div>
+  );
+}
+
+/** Digits and a leading + only, so the dialler receives a clean number. */
+function telHref(number: string): string {
+  return `tel:${number.replace(/[^\d+]/g, '')}`;
+}
+
+function CallCard({ label, numbers, tone, icon, empty }: { label: string; numbers: string[]; tone: 'info' | 'danger' | 'ok'; icon: IconName; empty: string }) {
+  return (
+    <div className={`emergency-call emergency-call-${tone}`}>
+      <span className="emergency-call-head"><span className="emergency-call-icon"><Icon name={icon} size={20} /></span>{label}</span>
+      {numbers.length > 0 ? (
+        <span className="emergency-call-numbers">
+          {numbers.map((number) => (
+            <a key={number} className="emergency-call-number" href={telHref(number)}>
+              <Icon name="phone" size={18} />{number}
+            </a>
+          ))}
+        </span>
+      ) : (
+        <span className="muted">{empty}</span>
       )}
     </div>
   );
@@ -145,6 +171,45 @@ export default function EmergencyPage() {
         subtitle={t('emg_subtitle')}
       />
 
+      {numbersError && <Alert tone="danger" title={t('emg_numbers_error_title')}>{numbersError}</Alert>}
+
+      {numbers && (
+        <>
+          {numbers.member112 && (
+            <Panel className="emergency-primary">
+              <div className="emergency-primary-head">
+                <span className="emergency-primary-label">{t('emg_in_emergency_call')}</span>
+                <a className="emergency-primary-number" href="tel:112">112</a>
+              </div>
+              <p className="muted" style={{ margin: 0 }}>
+                {t('emg_112_works', { n: numbers.country.name })}
+              </p>
+            </Panel>
+          )}
+
+          <div className="grid grid-3 emergency-call-grid">
+            <CallCard label={t('emg_police')} numbers={numbers.police} tone="info" icon="shield" empty={t('emg_not_listed')} />
+            <CallCard label={t('emg_fire')} numbers={numbers.fire} tone="danger" icon="siren" empty={t('emg_not_listed')} />
+            <CallCard label={t('emg_medical')} numbers={numbers.ambulance} tone="ok" icon="heart" empty={t('emg_not_listed')} />
+          </div>
+
+          {numbers.dispatch.length > 0 && (
+            <Panel title={t('emg_general_emergency_line')}>
+              <NumberRow label={t('emg_all_services')} numbers={numbers.dispatch} tone="accent" />
+            </Panel>
+          )}
+
+          <Alert tone="info" title={numbers.source === 'live' ? t('emg_numbers_refreshed_live') : t('emg_numbers_refreshed_bundled')}>
+            <p>
+              {numbers.source === 'live'
+                ? t('emg_fetched_live_at', { n: new Date(numbers.fetchedAt).toLocaleTimeString() })
+                : t('emg_bundled_fallback')}{' '}
+              {t('emg_verify_locally')}
+            </p>
+          </Alert>
+        </>
+      )}
+
       {locating && (
         <Alert tone="info" title={t('emg_locating_title')}>
           <p>{t('emg_locating_body')}</p>
@@ -181,66 +246,6 @@ export default function EmergencyPage() {
           ))}
         </Select>
       </Panel>
-
-      {numbersError && <Alert tone="danger" title={t('emg_numbers_error_title')}>{numbersError}</Alert>}
-
-      {numbers && (
-        <>
-          {numbers.member112 && (
-            <Panel className="emergency-primary">
-              <div className="emergency-primary-head">
-                <span className="emergency-primary-label">{t('emg_in_emergency_call')}</span>
-                <span className="emergency-primary-number">112</span>
-              </div>
-              <p className="muted" style={{ margin: 0 }}>
-                {t('emg_112_works', { n: numbers.country.name })}
-              </p>
-            </Panel>
-          )}
-
-          <div className="grid grid-3">
-            <div className="emergency-service emergency-service-card">
-              <span className="emergency-service-label">{t('emg_police')}</span>
-              {numbers.police.length > 0 ? (
-                <span className="emergency-number">{numbers.police.join(' · ')}</span>
-              ) : (
-                <span className="muted">{t('emg_not_listed')}</span>
-              )}
-            </div>
-            <div className="emergency-service emergency-service-card">
-              <span className="emergency-service-label">{t('emg_fire')}</span>
-              {numbers.fire.length > 0 ? (
-                <span className="emergency-number">{numbers.fire.join(' · ')}</span>
-              ) : (
-                <span className="muted">{t('emg_not_listed')}</span>
-              )}
-            </div>
-            <div className="emergency-service emergency-service-card">
-              <span className="emergency-service-label">{t('emg_medical')}</span>
-              {numbers.ambulance.length > 0 ? (
-                <span className="emergency-number">{numbers.ambulance.join(' · ')}</span>
-              ) : (
-                <span className="muted">{t('emg_not_listed')}</span>
-              )}
-            </div>
-          </div>
-
-          {numbers.dispatch.length > 0 && (
-            <Panel title={t('emg_general_emergency_line')}>
-              <NumberRow label={t('emg_all_services')} numbers={numbers.dispatch} tone="accent" />
-            </Panel>
-          )}
-
-          <Alert tone="info" title={numbers.source === 'live' ? t('emg_numbers_refreshed_live') : t('emg_numbers_refreshed_bundled')}>
-            <p>
-              {numbers.source === 'live'
-                ? t('emg_fetched_live_at', { n: new Date(numbers.fetchedAt).toLocaleTimeString() })
-                : t('emg_bundled_fallback')}{' '}
-              {t('emg_verify_locally')}
-            </p>
-          </Alert>
-        </>
-      )}
 
       <Alert tone="danger" title={t('emg_in_danger_title')}>
         <ul>

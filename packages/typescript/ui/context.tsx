@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -18,8 +19,15 @@ import { DEFAULT_SESSION, type Session } from './api';
 
 const SESSION_STORAGE_KEY = 'wpc:session';
 
+/* useLayoutEffect warns during server rendering; it only matters in the browser. */
+const useLayoutEffectSafe = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
 interface SessionContextValue {
   session: Session;
+  /** False until the stored session has been read after mount. Server
+   * renders and the first client render always use DEFAULT_SESSION so they
+   * match; gate auth decisions on this flag, not on the session alone. */
+  hydrated: boolean;
   setSession: (patch: Partial<Session>) => void;
   resetSession: () => void;
 }
@@ -96,17 +104,29 @@ export interface FoundationProviderProps {
 }
 
 export function FoundationProvider({ children, messages = {}, defaultLocale = 'en' }: FoundationProviderProps) {
-  const [session, setSessionState] = useState<Session>(() => readStoredSession() ?? DEFAULT_SESSION);
-  const [locale, setLocaleState] = useState<string>(
-    () => (typeof window !== 'undefined' ? (localStorage.getItem(LOCALE_STORAGE_KEY) ?? defaultLocale) : defaultLocale),
-  );
+  // Initial state must equal what the server rendered, or React reports a
+  // hydration mismatch. Stored values are applied after mount instead.
+  const [session, setSessionState] = useState<Session>(DEFAULT_SESSION);
+  const [locale, setLocaleState] = useState<string>(defaultLocale);
+  const [hydrated, setHydrated] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const timers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
-  const [extra, setExtra] = useState<Record<string, Record<string, string>>>(() => readExtraDictionaries());
+  const [extra, setExtra] = useState<Record<string, Record<string, string>>>({});
+
+  useLayoutEffectSafe(() => {
+    const stored = readStoredSession();
+    // Keep anything a child already set this tick (e.g. the OIDC callback).
+    if (stored) setSessionState((prev) => (prev === DEFAULT_SESSION ? stored : prev));
+    const storedLocale = localStorage.getItem(LOCALE_STORAGE_KEY);
+    if (storedLocale) setLocaleState(storedLocale);
+    setExtra(readExtraDictionaries());
+    setHydrated(true);
+  }, []);
 
   useEffect(() => {
-    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
-  }, [session]);
+    // Never persist the placeholder session over a stored one before hydration.
+    if (hydrated) localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+  }, [session, hydrated]);
 
   const setSession = useCallback((patch: Partial<Session>) => {
     setSessionState((prev) => ({ ...prev, ...patch }));
@@ -179,7 +199,7 @@ export function FoundationProvider({ children, messages = {}, defaultLocale = 'e
     return () => cleanup.forEach((timer) => clearTimeout(timer));
   }, []);
 
-  const sessionValue = useMemo(() => ({ session, setSession, resetSession }), [session, setSession, resetSession]);
+  const sessionValue = useMemo(() => ({ session, hydrated, setSession, resetSession }), [session, hydrated, setSession, resetSession]);
   const i18nValue = useMemo(
     () => ({ locale, setLocale, t, registerDictionary }),
     [locale, setLocale, t, registerDictionary],

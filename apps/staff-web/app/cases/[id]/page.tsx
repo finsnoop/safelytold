@@ -39,6 +39,7 @@ export default function CasePage() {
   const { session } = useSession();
   const { push } = useToast();
   const [row, setRow] = useState<CaseView | null>(null);
+  const [loadError, setLoadError] = useState('');
   const [report, setReport] = useState<RecordView | null>(null);
   const [publication, setPublication] = useState<CasePublicationView | null>(null);
   const [messages, setMessages] = useState<MailboxMessage[]>([]);
@@ -77,14 +78,14 @@ export default function CasePage() {
         listCaseLinks(id, session).catch(() => []),
         getCaseQueue(session, { include_closed: true }).catch(() => null),
       ]);
-      setRow(caseRow); setReport(reportRow); setPublication(pub); setMessages(thread);
+      setRow(caseRow); setLoadError(''); setReport(reportRow); setPublication(pub); setMessages(thread);
       setClocks(clockView); setRemediation(actions); setLinks(caseLinks); setOtherCases(queue?.items ?? []);
       setTarget((current) => (NEXT_STATUSES[caseRow.status] ?? []).includes(current) ? current : (NEXT_STATUSES[caseRow.status]?.[0] ?? ''));
       setInvestigations(inv); setPlans(protection);
       setStaffSubjects((staff as Array<{ external_subject: string }>).map((item) => item.external_subject));
       if (pub) { setSummary(pub.summary); setClassification(pub.classification ?? ''); }
     } catch (error) {
-      push(error instanceof Error ? error.message : 'Could not load case workspace', 'danger');
+      setLoadError(error instanceof Error ? error.message : 'Could not load case workspace');
     }
   }, [id, session, push]);
 
@@ -130,7 +131,8 @@ export default function CasePage() {
   const canManageCase = session.roles.some((role) => ['case_manager', 'decision_maker', 'tenant_admin', 'tenant_owner', 'platform_super_admin'].includes(role));
   return (
     <main className="shell">
-      <PageHeader eyebrow="Case workspace" title={row?.public_reference ?? 'Loading case'} subtitle="A tenant-scoped workspace for the report, response, decisions and audit trail." actions={<Link href="/cases" className="btn btn-ghost btn-sm">Queue</Link>} />
+      <PageHeader eyebrow="Case workspace" title={row?.public_reference ?? (loadError ? 'Case unavailable' : 'Loading case')} subtitle="A tenant-scoped workspace for the report, response, decisions and audit trail." actions={<Link href="/cases" className="btn btn-ghost btn-sm">Queue</Link>} />
+      {!row && loadError && <EmptyState title="This case could not be opened" description={`${loadError}. It may not exist, may belong to another organisation, or the case service may be unavailable.`} action={<Button variant="secondary" onClick={() => { setLoadError(''); void load(); }}>Try again</Button>} />}
       {row && <>
         <div className="grid">
           <Panel title="Case status"><div className="row" style={{ gap: 8 }}><StatusPill status={row.status} />{clocks && <Badge tone={CLOCK_TONE[clocks.deadline_state]}>{CLOCK_LABEL[clocks.deadline_state]}</Badge>}</div><Kv columns={1} items={[{ label: 'Reference', value: row.public_reference }, { label: 'Jurisdiction', value: row.jurisdiction_code }, { label: 'Severity', value: <Badge>{row.severity_band}</Badge> }, { label: 'Created', value: new Date(row.created_at).toLocaleString() }, ...(clocks?.outcome ? [{ label: 'Outcome', value: label(clocks.outcome) }] : [])]}/></Panel>

@@ -28,7 +28,7 @@ const NAV: { href: string; label: string; icon: IconName; roles?: string[]; demo
   { href: '/identity', label: 'Identity & access', icon: 'key', roles: ['tenant_admin', 'platform_super_admin'] },
   { href: '/security', label: 'Security monitoring', icon: 'eye', roles: ['security_analyst', 'platform_super_admin'] },
   { href: '/privacy', label: 'Privacy room', icon: 'lock', roles: ['privacy_officer', 'tenant_admin', 'tenant_owner', 'platform_super_admin'] },
-  { href: '/ai', label: 'AI copilot', icon: 'sparkles', roles: ['case_manager', 'investigator', 'reviewer', 'decision_maker', 'tenant_admin', 'tenant_owner', 'platform_super_admin'] },
+  { href: '/ai', label: 'AI copilot', icon: 'bot', roles: ['case_manager', 'investigator', 'reviewer', 'decision_maker', 'tenant_admin', 'tenant_owner', 'platform_super_admin'] },
   { href: '/ledger', label: 'Integrity ledger', icon: 'book', roles: ['auditor', 'tenant_admin', 'tenant_owner', 'platform_super_admin'] },
   { href: '/audit', label: 'Audit log', icon: 'list', roles: ['auditor', 'tenant_admin', 'tenant_owner', 'platform_super_admin'] },
 ];
@@ -39,6 +39,10 @@ export function StaffShell({ children }: { children: React.ReactNode }) {
   const { health } = useGatewayHealth();
   const [navOpen, setNavOpen] = useState(false);
   useEffect(() => setNavOpen(false), [pathname]);
+  // Most specific match wins, so /analytics/board highlights only "Board releases".
+  const activeHref = NAV.map((item) => item.href)
+    .filter((href) => pathname === href || pathname.startsWith(`${href}/`))
+    .sort((a, b) => b.length - a.length)[0];
   const openCount = health
     ? Object.values(health).filter((h) => h.status === 'ok' || h.status === 'healthy').length
     : 0;
@@ -59,7 +63,7 @@ export function StaffShell({ children }: { children: React.ReactNode }) {
         </Link>
         <nav id="staff-nav" className="staff-nav" aria-label="Staff">
           {NAV.filter((item) => (!item.demoOnly || session.tenantId === DEMO_TENANT_ID) && (!item.roles || item.roles.some((role) => session.roles.includes(role)))).map((item) => {
-            const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+            const active = item.href === activeHref;
             return (
               <Link key={item.href} href={item.href} className={`staff-nav-link${active ? ' staff-nav-active' : ''}`}>
                 <span className="staff-nav-icon" aria-hidden><Icon name={item.icon} size={18} /></span>

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Alert, Badge, Button, Modal, PageHeader, Panel, Segmented } from '@safelytold/ui/components';
+import { Alert, Badge, Button, EmptyState, Modal, PageHeader, Panel, Segmented } from '@safelytold/ui/components';
 import { BreakdownList, Delta, LineChart, Sparkline, type LinePoint } from '@safelytold/ui/charts';
 import {
   exportAnalyticsCsv,
@@ -260,9 +260,7 @@ export default function AnalyticsPage() {
           )}
 
           {!active && (
-            <Panel>
-              <p className="muted">No metrics are reportable for this window.</p>
-            </Panel>
+            <EmptyState title="Nothing to report for this window" description="Metrics appear once enough cases exist to publish them above the privacy threshold. Try a longer window." />
           )}
         </>
       )}

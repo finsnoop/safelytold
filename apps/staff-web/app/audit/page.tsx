@@ -24,7 +24,7 @@ export default function AuditPage() {
   const { session } = useSession();
   const { push } = useToast();
   const [records,setRecords]=useState<any[]>([]); const [loading,setLoading]=useState(true);
-  async function refresh(){setLoading(true);try{setRecords(await listAuditEntries(session))}finally{setLoading(false)}}
+  const [loadError,setLoadError]=useState('');async function refresh(){setLoading(true);setLoadError('');try{setRecords(await listAuditEntries(session))}catch(error){setLoadError(error instanceof Error?error.message:'Service unavailable')}finally{setLoading(false)}}
   useEffect(()=>{void refresh()},[session.accessToken,session.tenantId]);
 
   const [eventType, setEventType] = useState<string>(EVENT_TYPES[0] ?? 'case.opened');
@@ -79,6 +79,7 @@ export default function AuditPage() {
         title="Append-only, tamper-evident"
         subtitle="Every significant action is recorded by the services as a signed hash-chained entry that no staff role can edit."
       />
+      {loadError && <Alert tone="danger" title="Could not load the audit trail">{loadError}</Alert>}
 
       <div className="split">
         <Panel title="Record an audit entry">

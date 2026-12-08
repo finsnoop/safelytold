@@ -1,20 +1,22 @@
 /* Identity pages use the same tokens and auth-card treatment as staff-web. */
 :root {
   color-scheme: light;
-  --bg: #ffffff;
+  --bg: #f4f6f8;
   --surface: #ffffff;
-  --surface-2: #f7f8fa;
-  --ink: #17191c;
-  --muted: #30475b;
-  --line: #dce2e9;
-  --line-strong: #a5afbb;
-  --accent: #142943;
-  --accent-soft: #edf3f8;
-  --accent-hover: #e1ebf3;
-  --danger: #c02b1d;
-  --danger-soft: #fbe9e6;
-  --radius-sm: 4px;
-  --radius-lg: 8px;
+  --surface-2: #f6f8fa;
+  --ink: #0b1b26;
+  --muted: #3c5260;
+  --line: #dfe5ea;
+  --line-strong: #b4c0c8;
+  --accent: #0e6f7e;
+  --accent-strong: #0a4651;
+  --accent-soft: #e7f3f5;
+  --accent-hover: #d5ebee;
+  --brand-gradient: linear-gradient(135deg, #13808f 0%, #2f5fa8 55%, #4b3fc2 100%);
+  --danger: #b42318;
+  --danger-soft: #fdecea;
+  --radius-sm: 10px;
+  --radius-lg: 20px;
 }
 
 html,
@@ -23,7 +25,10 @@ body,
 .login-pf body {
   min-height: 100%;
   margin: 0;
-  background: var(--bg) !important;
+  background:
+    radial-gradient(45% 50% at 20% 15%, rgba(19, 128, 143, 0.16), transparent 70%),
+    radial-gradient(40% 45% at 85% 85%, rgba(75, 63, 194, 0.14), transparent 70%),
+    var(--bg) !important;
   color: var(--ink);
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 16px;
@@ -32,10 +37,21 @@ body,
 }
 
 .pf-v5-c-login__container {
+  /* PatternFly puts the header beside the card on wide screens; keep it above. */
   grid-template-columns: minmax(0, 440px) !important;
+  grid-template-areas: "header" "main" "footer" !important;
   place-content: center;
   padding: 32px 16px;
 }
+
+.pf-v5-c-login__header {
+  grid-area: header !important;
+  margin: 0 0 18px !important;
+  padding: 0 !important;
+  text-align: center;
+}
+
+.pf-v5-c-login__main { grid-area: main !important; }
 
 .pf-v5-c-login__main,
 .card-pf {
@@ -45,9 +61,18 @@ body,
   background: var(--surface) !important;
   border: 1px solid var(--line) !important;
   border-radius: var(--radius-lg) !important;
-  border-block-start: 3px solid var(--accent) !important;
-  box-shadow: none !important;
+  position: relative;
+  box-shadow: 0 2px 6px rgba(11, 27, 38, 0.06), 0 24px 56px rgba(11, 27, 38, 0.14) !important;
   text-align: start;
+}
+
+.pf-v5-c-login__main::before,
+.card-pf::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  background: var(--brand-gradient);
 }
 
 .pf-v5-c-login__main-header,
@@ -139,6 +164,46 @@ label {
   font-weight: 700 !important;
 }
 
+.pf-v5-c-form-control::before,
+.pf-v5-c-form-control::after {
+  display: none !important; /* PatternFly's own underline borders */
+}
+
+/* The PatternFly wrapper carries the border; the real input inside it stays flat. */
+.pf-v5-c-form-control > input,
+.pf-v5-c-form-control > input:focus,
+.pf-v5-c-input-group .pf-v5-c-form-control > input {
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Password field + reveal button render as one control. */
+.pf-v5-c-input-group {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  overflow: hidden;
+}
+.pf-v5-c-input-group:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.pf-v5-c-input-group .pf-v5-c-form-control,
+.pf-v5-c-input-group .pf-v5-c-form-control:focus-within {
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.pf-v5-c-input-group .pf-v5-c-button.pf-m-control {
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--muted) !important;
+}
+.pf-v5-c-input-group .pf-v5-c-button.pf-m-control::after { display: none !important; }
+
 .pf-v5-c-form-control,
 input[type="text"],
 input[type="password"],
@@ -167,11 +232,11 @@ input[type="submit"] {
   width: 100%;
   min-height: 44px;
   padding: 10px 16px !important;
-  color: var(--accent) !important;
-  background: var(--accent-soft) !important;
+  color: #fff !important;
+  background: var(--accent) !important;
   border: 1px solid var(--accent) !important;
   border-radius: var(--radius-sm) !important;
-  box-shadow: none !important;
+  box-shadow: 0 1px 2px rgba(10, 70, 81, 0.2) !important;
   font-family: inherit;
   font-size: .92rem;
   font-weight: 700;
@@ -180,7 +245,8 @@ input[type="submit"] {
 .pf-v5-c-button.pf-m-primary:hover,
 #kc-login:hover,
 input[type="submit"]:hover {
-  background: var(--accent-hover) !important;
+  background: var(--accent-strong) !important;
+  border-color: var(--accent-strong) !important;
 }
 
 .pf-v5-c-button.pf-m-secondary {

@@ -7,3 +7,7 @@ assurance, incident exercises, and handler training are complete.
 
 Never promise absolute anonymity. Never place identities, narratives, evidence, recovery
 secrets, case IDs, or low-entropy direct hashes on a blockchain.
+
+## Lucide icons
+
+Icons in `packages/typescript/ui` are rendered with [Lucide](https://lucide.dev) (`lucide-react`), licensed under the ISC License. Copyright (c) Lucide Contributors.
