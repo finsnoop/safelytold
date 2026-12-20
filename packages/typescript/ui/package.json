@@ -23,6 +23,6 @@
     "@types/react-dom": "^19"
   },
   "dependencies": {
-    "lucide-react": "^1.89.0"
+    "lucide-react": "^1.94.0"
   }
 }
